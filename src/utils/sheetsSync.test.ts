@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSeedClassBundle } from '../data/seedData';
+import {
+  formatSheetSyncSummary,
+  hasSheetSyncChanges,
+  parseGoogleSheetsToClassBundle,
+  prepareFullDatabaseSheetData,
+  SHEET_TITLE_LEGER,
+  SHEET_TITLE_SCHOOL,
+  SHEET_TITLE_STUDENTS,
+} from './sheetsSync';
+
+test('prepareFullDatabaseSheetData creates 1 file with Identitas Sekolah, Identitas Siswa, Leger, and 1 tab per subject', () => {
+  const bundle = createSeedClassBundle();
+  const prepared = prepareFullDatabaseSheetData(bundle);
+
+  assert.ok(prepared.spreadsheetTitle.includes(bundle.meta.name));
+  // 3 base tabs + 5 subject tabs
+  assert.equal(prepared.tabs.length, 3 + bundle.subjects.length);
+  assert.equal(prepared.tabs[0].title, SHEET_TITLE_SCHOOL);
+  assert.equal(prepared.tabs[1].title, SHEET_TITLE_STUDENTS);
+  assert.equal(prepared.tabs[2].title, SHEET_TITLE_LEGER);
+
+  for (const subj of bundle.subjects) {
+    assert.ok(
+      prepared.tabs.some((t) => t.title === `Mapel - ${subj.name}`),
+      `Missing tab for ${subj.name}`
+    );
+  }
+});
+
+test('parseGoogleSheetsToClassBundle applies CRUD edits for school, students (add/update/delete), and subject scores', () => {
+  const bundle = createSeedClassBundle();
+  const prepared = prepareFullDatabaseSheetData(bundle);
+
+  // Convert numbers to strings like Sheets API returns
+  const rawTabs = prepared.tabs.map((t) => ({
+    title: t.title,
+    values: t.rows.map((r) => r.map((c) => String(c))),
+  }));
+
+  // Unmodified round-trip should report no changes
+  const noopDiff = parseGoogleSheetsToClassBundle(bundle, rawTabs);
+  assert.equal(hasSheetSyncChanges(noopDiff), false);
+
+  // 1. Update school name & teacher name in Identitas Sekolah
+  const schoolTab = rawTabs.find((t) => t.title === SHEET_TITLE_SCHOOL)!;
+  const schoolRow = schoolTab.values.find((r) => r[0] === 'Nama Sekolah')!;
+  schoolRow[1] = 'SD Negeri Harapan Bangsa';
+
+  // 2. Edit student 1 note, remove last student, and add a new student in Identitas Siswa
+  const stuTab = rawTabs.find((t) => t.title === SHEET_TITLE_STUDENTS)!;
+  const headerIdx = stuTab.values.findIndex((r) => r[4] === 'Nama Siswa');
+  // Edit first student's homeroom note (col 9)
+  stuTab.values[headerIdx + 1][9] = 'Aktif dan sangat rajin di kelas.';
+  // Remove last student row
+  stuTab.values.pop();
+  // Add brand-new student row (blank ID Siswa)
+  stuTab.values.push([
+    '',
+    '8',
+    '2026999',
+    '0149999999',
+    'Zaki Pratama Baru',
+    'L',
+    'Mandiri, Kreatif',
+    'Disiplin',
+    '',
+    'Siswa pindahan baru.',
+    '0',
+    '0',
+    '0',
+  ]);
+
+  // 3. Edit score in Matematika tab (comma decimal, clear NH2, and new student score)
+  const mathTab = rawTabs.find((t) => t.title === 'Mapel - Matematika')!;
+  const mathHeaderIdx = mathTab.values.findIndex((r) => r[3] === 'Nama Siswa');
+  // Col 4 is NH1, Col 5 is NH2, Col 12 is ASTS
+  mathTab.values[mathHeaderIdx + 1][4] = '95,5';
+  mathTab.values[mathHeaderIdx + 1][5] = '';
+  mathTab.values[mathHeaderIdx + 1][12] = '91';
+  // Add score row for newly added student matched by name
+  mathTab.values.push([
+    '',
+    '8',
+    '2026999',
+    'Zaki Pratama Baru',
+    '88',
+    '90',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '84',
+    '86',
+  ]);
+
+  // 4. Add a brand-new Mapel tab in Google Sheets
+  rawTabs.push({
+    title: 'Mapel - Bahasa Inggris',
+    values: [
+      ['NILAI MATA PELAJARAN: BAHASA INGGRIS'],
+      ['ID Mapel', '', 'Nama Mapel', 'Bahasa Inggris', 'KKTP', '76'],
+      ['ID Siswa', 'No', 'NIS', 'Nama Siswa', 'NH1', 'ASTS', 'ASAS'],
+      ['', '1', '240501', 'Adelia Putri Rahmawati', '89', '90', '92'],
+    ],
+  });
+
+  const diff = parseGoogleSheetsToClassBundle(bundle, rawTabs);
+
+  assert.equal(hasSheetSyncChanges(diff), true);
+  assert.ok(formatSheetSyncSummary(diff).includes('1 siswa ditambahkan'));
+  assert.equal(diff.schoolUpdated, true);
+  assert.equal(
+    diff.updatedBundle.meta.schoolIdentity.schoolName,
+    'SD Negeri Harapan Bangsa'
+  );
+  assert.equal(diff.studentsAdded, 1);
+  assert.equal(diff.studentsUpdated, 1);
+  assert.equal(diff.studentsRemoved, 1);
+  assert.equal(diff.updatedBundle.students.length, bundle.students.length);
+
+  const firstStu = diff.updatedBundle.students[0];
+  assert.equal(firstStu.homeroomNote, 'Aktif dan sangat rajin di kelas.');
+
+  const addedStu = diff.updatedBundle.students.find(
+    (s) => s.name === 'Zaki Pratama Baru'
+  );
+  assert.ok(addedStu);
+
+  const mathSubject = diff.updatedBundle.subjects.find(
+    (s) => s.name === 'Matematika'
+  )!;
+  const mathSheet = diff.updatedBundle.scores[mathSubject.id];
+  assert.equal(mathSheet.gradesByStudent[firstStu.id].nh[0], 95.5);
+  assert.equal(mathSheet.gradesByStudent[firstStu.id].nh[1], null);
+  assert.equal(mathSheet.gradesByStudent[firstStu.id].asts, 91);
+  assert.equal(mathSheet.gradesByStudent[addedStu.id].nh[0], 88);
+  assert.equal(mathSheet.gradesByStudent[addedStu.id].asas, 86);
+
+  const englishSubj = diff.updatedBundle.subjects.find(
+    (s) => s.name === 'Bahasa Inggris'
+  );
+  assert.ok(englishSubj);
+  assert.equal(englishSubj.kktp, 76);
+  assert.equal(
+    diff.updatedBundle.scores[englishSubj.id].gradesByStudent[firstStu.id].asts,
+    90
+  );
+  assert.ok(diff.scoresUpdated >= 7);
+});

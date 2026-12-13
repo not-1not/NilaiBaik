@@ -1,0 +1,530 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, FileText, Loader2, Search, Sparkles, X } from 'lucide-react';
+import type { ClassBundle } from '../../types/nilai';
+import {
+  computeSubjectResultsForClass,
+  formatScoreDisplay,
+  generateERaporDescription,
+} from '../../utils/calculations';
+
+interface ERaporViewProps {
+  activeClass: ClassBundle;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
+    activeClass.subjects[0]?.id ?? ''
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [polishedMap, setPolishedMap] = useState<Record<string, string>>({});
+  const [polishingId, setPolishingId] = useState<string | null>(null);
+  const [isBatchGenerating, setIsBatchGenerating] = useState(false);
+  const [batchPreview, setBatchPreview] = useState<
+    { studentId: string; studentName: string; text: string; selected: boolean }[] | null
+  >(null);
+
+  useEffect(() => {
+    setSelectedSubjectId((prev) =>
+      activeClass.subjects.some((s) => s.id === prev)
+        ? prev
+        : activeClass.subjects[0]?.id ?? ''
+    );
+    setPolishedMap({});
+  }, [activeClass.meta.id, activeClass.subjects]);
+
+  const subject =
+    activeClass.subjects.find((s) => s.id === selectedSubjectId) ??
+    activeClass.subjects[0] ??
+    null;
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return activeClass.students;
+    return activeClass.students.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.nis.toLowerCase().includes(q)
+    );
+  }, [activeClass.students, searchQuery]);
+
+  if (!subject || activeClass.students.length === 0) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
+        <FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800">
+          Belum Ada Deskripsi e-Rapor
+        </h2>
+        <p className="text-sm text-slate-500 mt-1">
+          Tambahkan siswa, mata pelajaran, Tujuan Pembelajaran (TP), dan nilai NH terlebih dahulu.
+        </p>
+      </div>
+    );
+  }
+
+  const sheet = activeClass.scores[subject.id];
+  const computed = computeSubjectResultsForClass(
+    activeClass.students,
+    subject,
+    sheet,
+    activeClass.meta.gradingConfig
+  );
+  const rounding = activeClass.meta.gradingConfig.roundingMode;
+
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 1800);
+      onNotify('success', 'Deskripsi capaian disalin ke clipboard.');
+    } catch {
+      onNotify('error', 'Gagal menyalin ke clipboard.');
+    }
+  };
+
+  const copyAllDescriptions = async () => {
+    const lines = activeClass.students.map((stu, idx) => {
+      const desc = generateERaporDescription(
+        stu.name,
+        subject,
+        sheet?.gradesByStudent?.[stu.id],
+        sheet?.katrolQuick
+      );
+      const customKey = `${subject.id}:${stu.id}`;
+      const finalText = polishedMap[customKey] || desc.text;
+      return `${idx + 1}. ${stu.name}\n${finalText}`;
+    });
+    await copyText('ALL', lines.join('\n\n'));
+  };
+
+  const handlePolishWithAI = async (
+    stuId: string,
+    studentName: string,
+    baseText: string,
+    highestTp: string | null,
+    lowestTp: string | null,
+    finalScore: number | null
+  ) => {
+    const key = `${subject.id}:${stuId}`;
+    setPolishingId(key);
+    try {
+      const prompt = [
+        `Susun ulang 1 paragraf ringkas (maksimal 2-3 kalimat) deskripsi capaian kompetensi e-Rapor Kurikulum Merdeka untuk:`,
+        `- Nama Siswa: ${studentName}`,
+        `- Mata Pelajaran: ${subject.name} (${activeClass.meta.phase})`,
+        `- Nilai Akhir: ${finalScore ?? '-'} (KKTP ${subject.kktp})`,
+        highestTp ? `- TP Tertinggi: ${highestTp}` : '',
+        lowestTp ? `- TP Perlu Penguatan: ${lowestTp}` : '',
+        `- Draf Awal: ${baseText}`,
+        `Ketentuan: Jangan sertakan label/judul, langsung tulis kalimat deskripsi siap tempel ke e-Rapor.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const res = await fetch('/api/gemini/generate-tool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          task: 'erapor_polish',
+          prompt,
+          fast: true,
+        }),
+      });
+      const data = (await res.json()) as { text?: string; error?: string };
+      if (!res.ok || !data.text) {
+        throw new Error(data.error || 'Gagal memoles deskripsi dengan AI.');
+      }
+      setPolishedMap((prev) => ({ ...prev, [key]: data.text! }));
+      onNotify('success', `Deskripsi ${studentName} berhasil dipoles oleh AI.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menghubungi layanan AI.'
+      );
+    } finally {
+      setPolishingId(null);
+    }
+  };
+
+  const handleBatchGenerateAI = async () => {
+    if (isBatchGenerating || !subject) return;
+    setIsBatchGenerating(true);
+    try {
+      const items = activeClass.students.map((stu) => {
+        const entry = sheet?.gradesByStudent?.[stu.id];
+        const res = computed[stu.id];
+        const desc = generateERaporDescription(
+          stu.name,
+          subject,
+          entry,
+          sheet?.katrolQuick
+        );
+        return {
+          studentId: stu.id,
+          studentName: stu.name,
+          context: [
+            `Nilai Akhir: ${res?.finalScore ?? '-'} (KKTP ${subject.kktp}, Predikat ${res?.predikat ?? '-'})`,
+            desc.highestTp ? `TP Tertinggi: ${desc.highestTp}` : '',
+            desc.lowestTp ? `TP Perlu Penguatan: ${desc.lowestTp}` : '',
+            `Draf Awal: ${desc.text}`,
+          ]
+            .filter(Boolean)
+            .join(' | '),
+        };
+      });
+
+      const res = await fetch('/api/gemini/batch-generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          task: 'erapor_batch',
+          subjectName: subject.name,
+          className: activeClass.meta.name,
+          phase: activeClass.meta.phase,
+          items,
+        }),
+      });
+      const data = (await res.json()) as {
+        items?: { studentId: string; text: string }[];
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(data.items) || data.items.length === 0) {
+        throw new Error(data.error || 'Gagal menyusun deskripsi AI batch.');
+      }
+
+      const nameById = new Map(activeClass.students.map((s) => [s.id, s.name]));
+      setBatchPreview(
+        data.items.map((item) => ({
+          studentId: item.studentId,
+          studentName: nameById.get(item.studentId) || item.studentId,
+          text: item.text,
+          selected: true,
+        }))
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menjalankan AI Batch 1 Kelas.'
+      );
+    } finally {
+      setIsBatchGenerating(false);
+    }
+  };
+
+  const handleApplyBatchPreview = () => {
+    if (!batchPreview || !subject) return;
+    let applied = 0;
+    const updates: Record<string, string> = {};
+    for (const row of batchPreview) {
+      if (row.selected && row.text.trim()) {
+        updates[`${subject.id}:${row.studentId}`] = row.text.trim();
+        applied++;
+      }
+    }
+    setPolishedMap((prev) => ({ ...prev, ...updates }));
+    setBatchPreview(null);
+    onNotify('success', `Deskripsi AI diterapkan ke ${applied} siswa pada ${subject.name}.`);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Subject Selector + Search + Bulk Actions */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          {activeClass.subjects.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSelectedSubjectId(s.id)}
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                s.id === subject.id
+                  ? 'bg-blue-700 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari siswa..."
+              aria-label="Cari siswa e-Rapor"
+              className="pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs sm:text-sm w-44 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={isBatchGenerating}
+            onClick={handleBatchGenerateAI}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-xs sm:text-sm font-semibold hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            {isBatchGenerating ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            {isBatchGenerating ? 'Memproses AI Batch...' : 'AI Batch 1 Kelas'}
+          </button>
+
+          <button
+            type="button"
+            onClick={copyAllDescriptions}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+          >
+            {copiedId === 'ALL' ? (
+              <Check className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <Copy className="w-4 h-4" />
+            )}
+            Salin Semua Deskripsi
+          </button>
+        </div>
+      </div>
+
+      {/* Descriptions List */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Deskripsi Capaian Kompetensi · {subject.name}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Dirangkai otomatis dari nilai NH tertinggi dan terendah terhadap Tujuan Pembelajaran (TP), dan dapat dipoles dengan AI.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-slate-600 tabular-nums">
+            KKTP {subject.kktp}
+          </span>
+        </div>
+
+        <div className="divide-y divide-slate-100">
+          {filteredStudents.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-500">
+              Tidak ada siswa yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
+            </div>
+          ) : (
+            filteredStudents.map((stu, idx) => {
+              const entry = sheet?.gradesByStudent?.[stu.id];
+              const res = computed[stu.id];
+              const desc = generateERaporDescription(
+                stu.name,
+                subject,
+                entry,
+                sheet?.katrolQuick
+              );
+              const customKey = `${subject.id}:${stu.id}`;
+              const displayText = polishedMap[customKey] || desc.text;
+              const isPolishing = polishingId === customKey;
+
+              return (
+                <div
+                  key={stu.id}
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50/60"
+                >
+                  <div className="flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-slate-400 font-mono tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <span className="text-sm font-bold text-slate-900">
+                        {stu.name}
+                      </span>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                        Nilai Akhir: {formatScoreDisplay(res?.finalScore ?? null, rounding)}
+                      </span>
+                      <span className="text-slate-400">·</span>
+                      <span
+                        className={`font-semibold ${
+                          res?.predikat === 'D'
+                            ? 'text-red-700'
+                            : res?.predikat === 'A'
+                            ? 'text-blue-700'
+                            : 'text-emerald-700'
+                        }`}
+                      >
+                        Predikat {res?.predikat ?? '-'}
+                      </span>
+                      {polishedMap[customKey] && (
+                        <>
+                          <span className="text-slate-400">·</span>
+                          <span className="text-blue-700 font-semibold">
+                            Dipoles AI
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-lg px-3.5 py-2.5">
+                      {displayText}
+                    </p>
+
+                    {desc.hasData && (
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                        {desc.highestTp && (
+                          <span>
+                            <strong className="text-emerald-700">Tertinggi:</strong>{' '}
+                            {desc.highestTp}
+                          </span>
+                        )}
+                        {desc.lowestTp && (
+                          <span>
+                            <strong className="text-amber-700">Perlu Penguatan:</strong>{' '}
+                            {desc.lowestTp}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!desc.hasData || isPolishing}
+                      onClick={() =>
+                        handlePolishWithAI(
+                          stu.id,
+                          stu.name,
+                          desc.text,
+                          desc.highestTp,
+                          desc.lowestTp,
+                          res?.finalScore ?? null
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {isPolishing ? 'Memoles...' : 'Poles AI'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => copyText(stu.id, displayText)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                    >
+                      {copiedId === stu.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          Tersalin
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Salin
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Batch AI Preview & Apply Modal */}
+      {batchPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="erapor-batch-modal-title"
+        >
+          <div className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3
+                  id="erapor-batch-modal-title"
+                  className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2"
+                >
+                  <Sparkles className="w-5 h-5 text-blue-700" />
+                  Pratinjau AI Batch e-Rapor · {subject.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Periksa atau sunting hasil deskripsi sebelum diterapkan ke daftar siswa.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchPreview(null)}
+                aria-label="Tutup pratinjau AI batch"
+                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1 space-y-3">
+              {batchPreview.map((row, idx) => (
+                <div
+                  key={row.studentId}
+                  className="rounded-xl border border-slate-200 p-3.5 space-y-2 bg-slate-50/50"
+                >
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={row.selected}
+                      onChange={(e) =>
+                        setBatchPreview((prev) =>
+                          prev
+                            ? prev.map((r, i) =>
+                                i === idx ? { ...r, selected: e.target.checked } : r
+                              )
+                            : prev
+                        )
+                      }
+                      className="w-4 h-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <span>
+                      {idx + 1}. {row.studentName}
+                    </span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={row.text}
+                    onChange={(e) =>
+                      setBatchPreview((prev) =>
+                        prev
+                          ? prev.map((r, i) =>
+                              i === idx ? { ...r, text: e.target.value } : r
+                            )
+                          : prev
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBatchPreview(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyBatchPreview}
+                className="px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800"
+              >
+                Terapkan ({batchPreview.filter((r) => r.selected).length} Siswa)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

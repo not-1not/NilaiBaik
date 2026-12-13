@@ -1,0 +1,1495 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Cloud,
+  CloudUpload,
+  CopyPlus,
+  Database,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  HardDrive,
+  ImagePlus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { getWorkspaceAccessToken } from '../../services/firebase';
+import {
+  backupJsonToGoogleDrive,
+  createFullDatabaseGoogleSheet,
+  deleteDriveBackup,
+  downloadDriveBackup,
+  listDriveBackups,
+  listDriveSpreadsheets,
+  readAndParseGoogleSheet,
+  updateFullDatabaseGoogleSheet,
+  type DriveFileInfo,
+  type SheetExportResult,
+} from '../../services/googleWorkspace';
+import type {
+  ClassBundle,
+  ClassMetadata,
+  RaporTemplateStore,
+  RoundingMode,
+  Semester,
+  WorkspaceBackupPayload,
+} from '../../types/nilai';
+import {
+  formatSheetSyncSummary,
+  hasSheetSyncChanges,
+  type SheetSyncDiffSummary,
+} from '../../utils/sheetsSync';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { AcademicCalendarCard } from './AcademicCalendarCard';
+
+interface SettingsViewProps {
+  activeClass: ClassBundle;
+  allClasses: ClassBundle[];
+  raporTemplates: RaporTemplateStore;
+  user: User | null;
+  isSyncing: boolean;
+  onUpdateClassMeta: (meta: ClassMetadata) => void;
+  onApplyClassBundle: (bundle: ClassBundle) => void;
+  onRestoreBackup: (payload: WorkspaceBackupPayload) => void;
+  onRequestCloneClass: () => void;
+  onRequestClearClass: () => void;
+  onRequestDeleteClass: () => void;
+  onRequestGoogleSignIn: () => Promise<string | null>;
+  onManualSyncAll: () => Promise<void>;
+  onPullFromCloudSQL: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+async function resizeLogoToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal memuat gambar logo sekolah.'));
+      el.src = objectUrl;
+    });
+    const maxDim = 200;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Kanvas browser tidak tersedia.');
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL('image/png', 0.9);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export function SettingsView({
+  activeClass,
+  allClasses,
+  raporTemplates,
+  user,
+  isSyncing,
+  onUpdateClassMeta,
+  onApplyClassBundle,
+  onRestoreBackup,
+  onRequestCloneClass,
+  onRequestClearClass,
+  onRequestDeleteClass,
+  onRequestGoogleSignIn,
+  onManualSyncAll,
+  onPullFromCloudSQL,
+  onNotify,
+}: SettingsViewProps) {
+  const [form, setForm] = useState<ClassMetadata>(activeClass.meta);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [pendingRestore, setPendingRestore] = useState<WorkspaceBackupPayload | null>(
+    null
+  );
+  const [showDriveBackupConfirm, setShowDriveBackupConfirm] = useState(false);
+  const [isDriveBusy, setIsDriveBusy] = useState(false);
+  const [driveFiles, setDriveFiles] = useState<DriveFileInfo[]>([]);
+  const [pendingDriveRestore, setPendingDriveRestore] = useState<DriveFileInfo | null>(
+    null
+  );
+  const [pendingDriveDelete, setPendingDriveDelete] = useState<DriveFileInfo | null>(
+    null
+  );
+
+  // Google Sheets full-database Backup & CRUD state
+  const [isSheetBusy, setIsSheetBusy] = useState(false);
+  const [showCreateSheetConfirm, setShowCreateSheetConfirm] = useState(false);
+  const [driveSheets, setDriveSheets] = useState<DriveFileInfo[]>([]);
+  const [hasLoadedSheetsList, setHasLoadedSheetsList] = useState(false);
+  const [recentSheet, setRecentSheet] = useState<SheetExportResult | null>(null);
+  const [pendingSheetUpdate, setPendingSheetUpdate] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [pendingSheetPull, setPendingSheetPull] = useState<{
+    spreadsheetId: string;
+    title: string;
+    diff: SheetSyncDiffSummary;
+  } | null>(null);
+  const [pendingSheetDelete, setPendingSheetDelete] = useState<DriveFileInfo | null>(
+    null
+  );
+
+  useEffect(() => {
+    setForm(activeClass.meta);
+  }, [activeClass.meta]);
+
+  useEffect(() => {
+    setRecentSheet(null);
+  }, [activeClass.meta.id]);
+
+  const totalWeight =
+    Number(form.gradingConfig.weightNH || 0) +
+    Number(form.gradingConfig.weightASTS || 0) +
+    Number(form.gradingConfig.weightASAS || 0);
+  const isWeightValid = totalWeight === 100;
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isWeightValid) {
+      onNotify('error', `Total bobot harus 100% (saat ini ${totalWeight}%).`);
+      return;
+    }
+    onUpdateClassMeta({
+      ...form,
+      reminders: activeClass.meta.reminders ?? form.reminders,
+      updatedAt: new Date().toISOString(),
+    });
+    onNotify('success', 'Identitas kelas dan pengaturan bobot berhasil disimpan.');
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify('error', 'Pilih file gambar PNG, JPG, atau WEBP untuk logo sekolah.');
+      return;
+    }
+    try {
+      const dataUrl = await resizeLogoToDataUrl(file);
+      const nextMeta: ClassMetadata = {
+        ...form,
+        schoolIdentity: {
+          ...form.schoolIdentity,
+          schoolLogoDataUrl: dataUrl,
+        },
+        reminders: activeClass.meta.reminders ?? form.reminders,
+        updatedAt: new Date().toISOString(),
+      };
+      setForm(nextMeta);
+      onUpdateClassMeta(nextMeta);
+      onNotify('success', 'Logo sekolah disimpan dan siap tampil pada Rapor & Slip ASTS.');
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memproses gambar logo sekolah.'
+      );
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    const nextMeta: ClassMetadata = {
+      ...form,
+      schoolIdentity: {
+        ...form.schoolIdentity,
+        schoolLogoDataUrl: undefined,
+      },
+      reminders: activeClass.meta.reminders ?? form.reminders,
+      updatedAt: new Date().toISOString(),
+    };
+    setForm(nextMeta);
+    onUpdateClassMeta(nextMeta);
+    onNotify('info', 'Logo sekolah dihapus.');
+  };
+
+  const buildPayload = (): WorkspaceBackupPayload => ({
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    activeClassId: activeClass.meta.id,
+    classes: allClasses,
+    raporTemplates,
+  });
+
+  const handleDownloadJson = () => {
+    const payload = buildPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `NILAIBAIK_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify('success', 'File backup JSON berhasil diunduh.');
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as WorkspaceBackupPayload;
+      if (!Array.isArray(parsed.classes) || parsed.classes.length === 0) {
+        onNotify('error', 'Format file backup JSON tidak valid.');
+        return;
+      }
+      setPendingRestore(parsed);
+    } catch {
+      onNotify('error', 'Gagal membaca file JSON backup.');
+    }
+  };
+
+  const handleConfirmDriveBackup = async () => {
+    setIsDriveBusy(true);
+    try {
+      let token = getWorkspaceAccessToken();
+      if (!token) {
+        token = await onRequestGoogleSignIn();
+      }
+      if (!token) {
+        onNotify('error', 'Login Google diperlukan untuk mencadangkan ke Drive.');
+        return;
+      }
+      const fileName = `NILAIBAIK_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      const uploaded = await backupJsonToGoogleDrive(token, buildPayload(), fileName);
+      setDriveFiles((prev) => [uploaded, ...prev.filter((f) => f.id !== uploaded.id)]);
+      onNotify('success', `Cadangan "${uploaded.name}" tersimpan di Google Drive.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal mencadangkan ke Google Drive.'
+      );
+    } finally {
+      setIsDriveBusy(false);
+      setShowDriveBackupConfirm(false);
+    }
+  };
+
+  const handleFetchDriveBackups = async () => {
+    setIsDriveBusy(true);
+    try {
+      let token = getWorkspaceAccessToken();
+      if (!token) {
+        token = await onRequestGoogleSignIn();
+      }
+      if (!token) return;
+      const files = await listDriveBackups(token);
+      setDriveFiles(files);
+      onNotify(
+        'info',
+        files.length > 0
+          ? `Ditemukan ${files.length} file cadangan NILAIBAIK di Google Drive.`
+          : 'Belum ada file cadangan NILAIBAIK di Google Drive.'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memuat daftar file Google Drive.'
+      );
+    } finally {
+      setIsDriveBusy(false);
+    }
+  };
+
+  const handleConfirmDriveRestore = async () => {
+    if (!pendingDriveRestore) return;
+    setIsDriveBusy(true);
+    try {
+      let token = getWorkspaceAccessToken();
+      if (!token) {
+        token = await onRequestGoogleSignIn();
+      }
+      if (!token) return;
+      const payload = await downloadDriveBackup(token, pendingDriveRestore.id);
+      if (!Array.isArray(payload.classes) || payload.classes.length === 0) {
+        onNotify('error', 'File cadangan Google Drive tidak valid.');
+        return;
+      }
+      onRestoreBackup(payload);
+      onNotify('success', `Data berhasil dipulihkan dari "${pendingDriveRestore.name}".`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memulihkan file dari Google Drive.'
+      );
+    } finally {
+      setIsDriveBusy(false);
+      setPendingDriveRestore(null);
+    }
+  };
+
+  const handleConfirmDriveDelete = async () => {
+    if (!pendingDriveDelete) return;
+    setIsDriveBusy(true);
+    try {
+      let token = getWorkspaceAccessToken();
+      if (!token) {
+        token = await onRequestGoogleSignIn();
+      }
+      if (!token) return;
+      await deleteDriveBackup(token, pendingDriveDelete.id);
+      setDriveFiles((prev) => prev.filter((f) => f.id !== pendingDriveDelete.id));
+      onNotify('info', `File cadangan "${pendingDriveDelete.name}" dihapus dari Google Drive.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menghapus file Google Drive.'
+      );
+    } finally {
+      setIsDriveBusy(false);
+      setPendingDriveDelete(null);
+    }
+  };
+
+  const ensureToken = async (reasonMsg: string): Promise<string | null> => {
+    let token = getWorkspaceAccessToken();
+    if (!token) {
+      token = await onRequestGoogleSignIn();
+    }
+    if (!token) {
+      onNotify('error', reasonMsg);
+      return null;
+    }
+    return token;
+  };
+
+  const handleConfirmCreateGoogleSheet = async () => {
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google diperlukan untuk membuat backup Google Sheets di Drive.'
+      );
+      if (!token) return;
+      const result = await createFullDatabaseGoogleSheet(token, activeClass);
+      setRecentSheet(result);
+      setDriveSheets((prev) => [
+        {
+          id: result.spreadsheetId,
+          name: result.title,
+          webViewLink: result.spreadsheetUrl,
+          modifiedTime: new Date().toISOString(),
+          appProperties: {
+            app: 'nilaibaik',
+            classId: activeClass.meta.id,
+            kind: 'database_crud',
+          },
+        },
+        ...prev.filter((s) => s.id !== result.spreadsheetId),
+      ]);
+      setHasLoadedSheetsList(true);
+      onNotify(
+        'success',
+        `Backup Google Sheets "${result.title}" berhasil dibuat (${3 + activeClass.subjects.length} sheet).`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal membuat backup Google Sheets.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+      setShowCreateSheetConfirm(false);
+    }
+  };
+
+  const handleListDriveSheets = async () => {
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google diperlukan untuk melihat daftar Google Sheets di Drive.'
+      );
+      if (!token) return;
+      const files = await listDriveSpreadsheets(token);
+      setDriveSheets(files);
+      setHasLoadedSheetsList(true);
+      onNotify(
+        'info',
+        files.length > 0
+          ? `Ditemukan ${files.length} file Google Sheets di akun Google Drive Anda.`
+          : 'Belum ada file Google Sheets NILAIBAIK di Google Drive.'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memuat daftar Google Sheets di Drive.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+    }
+  };
+
+  const handlePreviewPullFromSheet = async (spreadsheetId: string, fallbackTitle: string) => {
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google diperlukan untuk membaca perubahan dari Google Sheets.'
+      );
+      if (!token) return;
+      const { title, diff } = await readAndParseGoogleSheet(
+        token,
+        spreadsheetId,
+        activeClass
+      );
+      if (!hasSheetSyncChanges(diff) && diff.warnings.length === 0) {
+        onNotify(
+          'info',
+          `Data di "${title || fallbackTitle}" sudah sama persis dengan aplikasi saat ini.`
+        );
+        return;
+      }
+      setPendingSheetPull({
+        spreadsheetId,
+        title: title || fallbackTitle,
+        diff,
+      });
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal membaca Google Sheets.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+    }
+  };
+
+  const handleConfirmApplySheetPull = () => {
+    if (!pendingSheetPull) return;
+    onApplyClassBundle(pendingSheetPull.diff.updatedBundle);
+    const summary = formatSheetSyncSummary(pendingSheetPull.diff);
+    onNotify(
+      'success',
+      `Sinkronisasi dari "${pendingSheetPull.title}" diterapkan: ${summary}.`
+    );
+    setPendingSheetPull(null);
+  };
+
+  const handleConfirmUpdateGoogleSheet = async () => {
+    if (!pendingSheetUpdate) return;
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google diperlukan untuk memperbarui Google Sheets.'
+      );
+      if (!token) return;
+      const updated = await updateFullDatabaseGoogleSheet(
+        token,
+        pendingSheetUpdate.id,
+        activeClass
+      );
+      setRecentSheet(updated);
+      setDriveSheets((prev) =>
+        prev.map((item) =>
+          item.id === updated.spreadsheetId
+            ? {
+                ...item,
+                name: updated.title,
+                webViewLink: updated.spreadsheetUrl,
+                modifiedTime: new Date().toISOString(),
+              }
+            : item
+        )
+      );
+      onNotify('success', `Google Sheets "${updated.title}" berhasil diperbarui.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memperbarui Google Sheets.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+      setPendingSheetUpdate(null);
+    }
+  };
+
+  const handleConfirmDeleteGoogleSheet = async () => {
+    if (!pendingSheetDelete) return;
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google diperlukan untuk menghapus Google Sheets.'
+      );
+      if (!token) return;
+      await deleteDriveBackup(token, pendingSheetDelete.id);
+      setDriveSheets((prev) => prev.filter((f) => f.id !== pendingSheetDelete.id));
+      if (recentSheet?.spreadsheetId === pendingSheetDelete.id) {
+        setRecentSheet(null);
+      }
+      onNotify(
+        'info',
+        `Google Sheets "${pendingSheetDelete.name}" dihapus dari Google Drive.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menghapus Google Sheets.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+      setPendingSheetDelete(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* 1. Cloud Account & Database Sync Settings */}
+      <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <Database className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Akun Google Terdaftar & Sinkronisasi Cloud
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {user
+                  ? `Akun aktif: ${user.email || user.displayName}. Data kelas disinkronkan ke Cloud SQL, Firestore, dan Google Drive.`
+                  : 'Masuk dengan akun Google untuk menyinkronkan seluruh kelas ke database cloud serta membuat backup Google Sheets di Drive.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {user ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={onPullFromCloudSQL}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  Muat Ulang dari Database
+                </button>
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={onManualSyncAll}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  {isSyncing ? 'Menyinkronkan...' : `Sinkronkan Semua (${allClasses.length} Kelas)`}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 whitespace-nowrap shrink-0"
+              >
+                <Cloud className="w-4 h-4" />
+                Masuk dengan Akun Google
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <div className="text-slate-500 font-medium">Penyimpanan Perangkat</div>
+            <div className="font-bold text-slate-900 mt-1">
+              IndexedDB Lokal · Aktif ({allClasses.length} rombel)
+            </div>
+          </div>
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <div className="text-slate-500 font-medium">Database Cloud Relasional</div>
+            <div className="font-bold text-slate-900 mt-1">
+              {user ? 'Cloud SQL PostgreSQL · Siap Sinkron' : 'Menunggu Login Google'}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <div className="text-slate-500 font-medium">Email Drive & Sheets</div>
+            <div className="font-bold text-slate-900 mt-1 truncate">
+              {user ? user.email || user.displayName : 'Belum terhubung'}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Backup & CRUD Google Sheets (1 File Lengkap per Kelas, 1 Tab per Mapel) */}
+      <section className="bg-white rounded-xl border border-emerald-200 p-6 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Backup &amp; Edit CRUD via Google Sheets (Google Drive)
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed max-w-2xl">
+                Mencadangkan seluruh database <strong>{activeClass.meta.name}</strong> dalam{' '}
+                <strong>1 file Google Sheets</strong> ke akun Drive terdaftar (
+                <span className="font-semibold text-slate-800">
+                  {user?.email || 'login Google saat membuat backup'}
+                </span>
+                ) berisi sheet <strong>Identitas Sekolah</strong>,{' '}
+                <strong>Identitas Siswa</strong>, <strong>Leger &amp; Peringkat</strong>, serta{' '}
+                <strong>{activeClass.subjects.length} sheet nilai terpisah per mata pelajaran</strong>.
+                Input dan edit data langsung di Google Sheets, lalu klik{' '}
+                <strong>Tarik Edit dari Sheets</strong> untuk memperbarui aplikasi.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isSheetBusy}
+              onClick={handleListDriveSheets}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSheetBusy ? 'animate-spin' : ''}`} />
+              Muat Daftar Sheets
+            </button>
+            <button
+              type="button"
+              disabled={isSheetBusy}
+              onClick={() => setShowCreateSheetConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Backup Google Sheets
+            </button>
+          </div>
+        </div>
+
+        {/* Newly created/updated sheet quick bar */}
+        {recentSheet && (
+          <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+            <div className="min-w-0">
+              <span className="font-semibold text-emerald-950 block truncate">
+                File aktif: {recentSheet.title}
+              </span>
+              <span className="text-xs text-emerald-800">
+                Edit nilai/siswa/sekolah di Google Sheets lalu tarik perubahan ke aplikasi.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={recentSheet.spreadsheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold hover:bg-emerald-100/60"
+              >
+                Buka Sheets <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <button
+                type="button"
+                disabled={isSheetBusy}
+                onClick={() =>
+                  handlePreviewPullFromSheet(recentSheet.spreadsheetId, recentSheet.title)
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50"
+              >
+                <ArrowDownToLine className="w-3.5 h-3.5" />
+                Tarik Edit dari Sheets
+              </button>
+              <button
+                type="button"
+                disabled={isSheetBusy}
+                onClick={() =>
+                  setPendingSheetUpdate({
+                    id: recentSheet.spreadsheetId,
+                    name: recentSheet.title,
+                  })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+              >
+                <ArrowUpFromLine className="w-3.5 h-3.5" />
+                Update ke Sheets
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Drive Google Sheets list */}
+        {hasLoadedSheetsList && driveSheets.length === 0 ? (
+          <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-5 text-center text-xs text-slate-500">
+            Belum ada file Google Sheets NILAIBAIK di Drive. Klik{' '}
+            <strong>Backup Google Sheets</strong> untuk membuat file database kelas pertama Anda.
+          </div>
+        ) : (
+          driveSheets.length > 0 && (
+            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-72 overflow-y-auto">
+              {driveSheets.map((sheet) => (
+                <div
+                  key={sheet.id}
+                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-slate-50/70"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="font-bold text-slate-900 truncate">
+                        {sheet.name}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 pl-6">
+                      {sheet.modifiedTime
+                        ? `Diubah: ${new Date(sheet.modifiedTime).toLocaleString('id-ID')}`
+                        : 'Google Sheets Drive'}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                    {sheet.webViewLink && (
+                      <a
+                        href={sheet.webViewLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-50"
+                      >
+                        Buka <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isSheetBusy}
+                      onClick={() => handlePreviewPullFromSheet(sheet.id, sheet.name)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-700 text-white font-semibold hover:bg-blue-800 disabled:opacity-50"
+                    >
+                      <ArrowDownToLine className="w-3 h-3" />
+                      Tarik Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSheetBusy}
+                      onClick={() =>
+                        setPendingSheetUpdate({ id: sheet.id, name: sheet.name })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      <ArrowUpFromLine className="w-3 h-3" />
+                      Update Sheets
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSheetBusy}
+                      onClick={() => setPendingSheetDelete(sheet)}
+                      aria-label={`Hapus Google Sheets ${sheet.name}`}
+                      className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      title="Hapus dari Drive"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        )}
+      </section>
+
+      <form onSubmit={handleSave} className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* School Identity */}
+          <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+            <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+              Identitas Sekolah
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label htmlFor="school-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nama Sekolah
+                </label>
+                <input
+                  id="school-name"
+                  type="text"
+                  required
+                  value={form.schoolIdentity.schoolName}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: {
+                        ...form.schoolIdentity,
+                        schoolName: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="school-npsn" className="block text-xs font-semibold text-slate-700 mb-1">
+                  NPSN
+                </label>
+                <input
+                  id="school-npsn"
+                  type="text"
+                  value={form.schoolIdentity.npsn}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: { ...form.schoolIdentity, npsn: e.target.value },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="school-year" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Tahun Pelajaran
+                </label>
+                <input
+                  id="school-year"
+                  type="text"
+                  value={form.schoolIdentity.academicYear}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: {
+                        ...form.schoolIdentity,
+                        academicYear: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="school-address" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Alamat Sekolah
+                </label>
+                <input
+                  id="school-address"
+                  type="text"
+                  value={form.schoolIdentity.address}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: {
+                        ...form.schoolIdentity,
+                        address: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="school-semester" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Semester
+                </label>
+                <select
+                  id="school-semester"
+                  value={form.schoolIdentity.semester}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: {
+                        ...form.schoolIdentity,
+                        semester: e.target.value as Semester,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="1">Semester 1 (Ganjil)</option>
+                  <option value="2">Semester 2 (Genap)</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="principal-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nama Kepala Sekolah
+                </label>
+                <input
+                  id="principal-name"
+                  type="text"
+                  value={form.schoolIdentity.principalName}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: {
+                        ...form.schoolIdentity,
+                        principalName: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="principal-nip" className="block text-xs font-semibold text-slate-700 mb-1">
+                  NIP Kepala Sekolah
+                </label>
+                <input
+                  id="principal-nip"
+                  type="text"
+                  value={form.schoolIdentity.principalNip}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      schoolIdentity: {
+                        ...form.schoolIdentity,
+                        principalNip: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              <div className="sm:col-span-2 pt-2 border-t border-slate-100">
+                <span className="block text-xs font-semibold text-slate-700 mb-2">
+                  Logo Sekolah (Rapor &amp; Slip ASTS)
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="w-14 h-14 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                    {form.schoolIdentity.schoolLogoDataUrl ? (
+                      <img
+                        src={form.schoolIdentity.schoolLogoDataUrl}
+                        alt="Logo Sekolah"
+                        className="w-full h-full object-contain p-1"
+                      />
+                    ) : (
+                      <ImagePlus className="w-5 h-5 text-slate-400" />
+                    )}
+                  </div>
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleLogoUpload}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => logoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-blue-700" />
+                      {form.schoolIdentity.schoolLogoDataUrl ? 'Ganti Logo' : 'Unggah Logo'}
+                    </button>
+                    {form.schoolIdentity.schoolLogoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveLogo}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus Logo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Class Identity & Weights */}
+          <div className="space-y-6">
+            <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+              <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+                Identitas Kelas & Pendidik
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="class-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nama Rombel / Kelas
+                  </label>
+                  <input
+                    id="class-name"
+                    type="text"
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="class-phase" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Fase Kurikulum Merdeka
+                  </label>
+                  <select
+                    id="class-phase"
+                    value={form.phase}
+                    onChange={(e) =>
+                      setForm({ ...form, phase: e.target.value as ClassMetadata['phase'] })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="Fase A">Fase A (Kelas 1–2)</option>
+                    <option value="Fase B">Fase B (Kelas 3–4)</option>
+                    <option value="Fase C">Fase C (Kelas 5–6)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="teacher-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nama Wali Kelas
+                  </label>
+                  <input
+                    id="teacher-name"
+                    type="text"
+                    value={form.classIdentity.teacherName}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        classIdentity: {
+                          ...form.classIdentity,
+                          teacherName: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="teacher-nip" className="block text-xs font-semibold text-slate-700 mb-1">
+                    NIP Wali Kelas
+                  </label>
+                  <input
+                    id="teacher-nip"
+                    type="text"
+                    value={form.classIdentity.teacherNip}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        classIdentity: {
+                          ...form.classIdentity,
+                          teacherNip: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Grading Config */}
+            <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h2 className="text-base font-bold text-slate-900">
+                  Bobot Penilaian & Pembulatan
+                </h2>
+                <span
+                  className={`text-xs font-bold tabular-nums ${
+                    isWeightValid ? 'text-emerald-700' : 'text-red-600'
+                  }`}
+                >
+                  Total: {totalWeight}%
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="weight-nh" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bobot NH (%)
+                  </label>
+                  <input
+                    id="weight-nh"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={form.gradingConfig.weightNH}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        gradingConfig: {
+                          ...form.gradingConfig,
+                          weightNH: parseInt(e.target.value || '0', 10),
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="weight-asts" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bobot ASTS (%)
+                  </label>
+                  <input
+                    id="weight-asts"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={form.gradingConfig.weightASTS}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        gradingConfig: {
+                          ...form.gradingConfig,
+                          weightASTS: parseInt(e.target.value || '0', 10),
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="weight-asas" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bobot ASAS (%)
+                  </label>
+                  <input
+                    id="weight-asas"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={form.gradingConfig.weightASAS}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        gradingConfig: {
+                          ...form.gradingConfig,
+                          weightASAS: parseInt(e.target.value || '0', 10),
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="rounding-mode" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mode Pembulatan Nilai Akhir
+                </label>
+                <select
+                  id="rounding-mode"
+                  value={form.gradingConfig.roundingMode}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      gradingConfig: {
+                        ...form.gradingConfig,
+                        roundingMode: e.target.value as RoundingMode,
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="integer">Bilangan Bulat (Standar e-Rapor, contoh: 84)</option>
+                  <option value="decimal2">2 Angka Desimal (contoh: 84.25)</option>
+                </select>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={!isWeightValid}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            Simpan Identitas & Bobot Nilai
+          </button>
+        </div>
+      </form>
+
+      {/* Local & Google Drive Backup */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-5 h-5 text-slate-700" />
+            <h2 className="text-base font-bold text-slate-900">
+              Cadangan & Pemulihan Lokal (.json)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Seluruh data otomatis tersimpan di perangkat ini (IndexedDB). Unduh file JSON sebagai arsip sekolah atau pulihkan data di perangkat lain.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={handleDownloadJson}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs sm:text-sm font-semibold hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-4 h-4" />
+              Unduh Backup JSON
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleFileSelect}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-4 h-4" />
+              Pulihkan dari JSON
+            </button>
+          </div>
+        </section>
+
+        <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+          <div className="flex items-center gap-2">
+            <CloudUpload className="w-5 h-5 text-blue-700" />
+            <h2 className="text-base font-bold text-slate-900">
+              Cadangan Google Drive
+            </h2>
+          </div>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Simpan salinan file backup NILAIBAIK langsung ke Google Drive Anda agar aman meskipun berganti perangkat atau browser.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={isDriveBusy}
+              onClick={() => setShowDriveBackupConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <CloudUpload className="w-4 h-4" />
+              Cadangkan ke Google Drive
+            </button>
+            <button
+              type="button"
+              disabled={isDriveBusy}
+              onClick={handleFetchDriveBackups}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              Lihat File di Drive
+            </button>
+          </div>
+
+          {driveFiles.length > 0 && (
+            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-44 overflow-y-auto">
+              {driveFiles.map((f) => (
+                <div
+                  key={f.id}
+                  className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-800 truncate">
+                      {f.name}
+                    </div>
+                    {f.modifiedTime && (
+                      <div className="text-[11px] text-slate-400">
+                        {new Date(f.modifiedTime).toLocaleString('id-ID')}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {f.webViewLink && (
+                      <a
+                        href={f.webViewLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Buka ${f.name} di Drive`}
+                        className="text-slate-500 hover:text-slate-800"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPendingDriveRestore(f)}
+                      className="px-2.5 py-1 rounded bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100"
+                    >
+                      Pulihkan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDriveDelete(f)}
+                      aria-label={`Hapus ${f.name} dari Drive`}
+                      className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Academic Calendar & Teacher Reminders */}
+      <AcademicCalendarCard
+        meta={activeClass.meta}
+        onChangeReminders={(reminders) =>
+          onUpdateClassMeta({
+            ...activeClass.meta,
+            reminders,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        onNotify={onNotify}
+      />
+
+      {/* Active Class Lifecycle: Clone, Clear, Delete */}
+      <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            Pengelolaan &amp; Kenaikan Rombel ({activeClass.meta.name})
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Salin struktur siswa &amp; mapel ke semester atau tingkat kelas baru, kosongkan rombel, atau hapus rombel ini.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onRequestCloneClass}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-xs sm:text-sm font-semibold hover:bg-blue-100 whitespace-nowrap"
+          >
+            <CopyPlus className="w-4 h-4" />
+            Naik Kelas / Salin Rombel
+          </button>
+          <button
+            type="button"
+            onClick={onRequestClearClass}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-red-300 bg-white text-red-700 text-xs sm:text-sm font-semibold hover:bg-red-50 whitespace-nowrap"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Kosongkan Kelas
+          </button>
+          {allClasses.length > 1 && (
+            <button
+              type="button"
+              onClick={onRequestDeleteClass}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-700 whitespace-nowrap"
+            >
+              <Trash2 className="w-4 h-4" />
+              Hapus Kelas
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Restore JSON Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingRestore)}
+        title="Pulihkan Data dari File JSON?"
+        description={`File backup ini memuat ${pendingRestore?.classes.length ?? 0} kelas. Memulihkan backup akan mengganti data kelas lokal saat ini. Pastikan Anda sudah mencadangkan data terbaru jika diperlukan.`}
+        confirmLabel="Ya, Pulihkan Data"
+        onConfirm={() => {
+          if (pendingRestore) {
+            onRestoreBackup(pendingRestore);
+            onNotify('success', 'Data backup JSON berhasil dipulihkan.');
+          }
+          setPendingRestore(null);
+        }}
+        onCancel={() => setPendingRestore(null)}
+      />
+
+      {/* Upload Backup to Drive Confirmation */}
+      <ConfirmDialog
+        open={showDriveBackupConfirm}
+        variant="primary"
+        busy={isDriveBusy}
+        title="Unggah Cadangan ke Google Drive?"
+        description={`Aplikasi akan mengunggah file backup JSON berisi ${allClasses.length} kelas ke Google Drive pribadi Anda.`}
+        confirmLabel="Ya, Unggah ke Drive"
+        onConfirm={handleConfirmDriveBackup}
+        onCancel={() => setShowDriveBackupConfirm(false)}
+      />
+
+      {/* Restore from Drive Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingDriveRestore)}
+        title="Pulihkan Data dari Google Drive?"
+        description={`Apakah Anda yakin ingin memulihkan seluruh data dari file "${pendingDriveRestore?.name}"? Data lokal yang aktif saat ini akan diganti dengan isi file cadangan tersebut.`}
+        confirmLabel="Ya, Pulihkan"
+        busy={isDriveBusy}
+        onConfirm={handleConfirmDriveRestore}
+        onCancel={() => setPendingDriveRestore(null)}
+      />
+
+      {/* Delete Drive Backup Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingDriveDelete)}
+        title="Hapus File Cadangan di Google Drive?"
+        description={`File "${pendingDriveDelete?.name}" akan dihapus permanen dari Google Drive Anda. Data lokal tetap aman.`}
+        confirmLabel="Ya, Hapus dari Drive"
+        busy={isDriveBusy}
+        onConfirm={handleConfirmDriveDelete}
+        onCancel={() => setPendingDriveDelete(null)}
+      />
+
+      {/* Create Full-Database Google Sheets Confirmation */}
+      <ConfirmDialog
+        open={showCreateSheetConfirm}
+        variant="primary"
+        busy={isSheetBusy}
+        title="Buat Backup Database di Google Sheets?"
+        description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive akun ${
+          user?.email || 'Google terdaftar Anda'
+        } untuk kelas ${activeClass.meta.name} berisi ${
+          3 + activeClass.subjects.length
+        } sheet: Identitas Sekolah, Identitas Siswa (${
+          activeClass.students.length
+        } siswa), Leger & Peringkat, serta ${
+          activeClass.subjects.length
+        } sheet nilai terpisah per mata pelajaran.`}
+        confirmLabel="Ya, Buat Google Sheets"
+        onConfirm={handleConfirmCreateGoogleSheet}
+        onCancel={() => setShowCreateSheetConfirm(false)}
+      />
+
+      {/* Update Existing Google Sheets Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingSheetUpdate)}
+        variant="primary"
+        busy={isSheetBusy}
+        title="Perbarui Isi Google Sheets?"
+        description={`Seluruh tab di Google Sheets "${pendingSheetUpdate?.name}" (Identitas Sekolah, Identitas Siswa, Leger, dan ${activeClass.subjects.length} sheet mapel) akan diperbarui sesuai data aplikasi saat ini.`}
+        confirmLabel="Ya, Update Google Sheets"
+        onConfirm={handleConfirmUpdateGoogleSheet}
+        onCancel={() => setPendingSheetUpdate(null)}
+      />
+
+      {/* Apply Edits Pulled from Google Sheets Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingSheetPull)}
+        variant="primary"
+        title="Terapkan Perubahan dari Google Sheets?"
+        description={
+          pendingSheetPull
+            ? `Sumber: "${pendingSheetPull.title}". Perubahan terdeteksi: ${formatSheetSyncSummary(
+                pendingSheetPull.diff
+              )}.${
+                pendingSheetPull.diff.warnings.length > 0
+                  ? ` Catatan: ${pendingSheetPull.diff.warnings[0]}`
+                  : ''
+              } Data kelas aktif di perangkat & cloud akan diperbarui.`
+            : ''
+        }
+        confirmLabel="Ya, Terapkan Perubahan"
+        onConfirm={handleConfirmApplySheetPull}
+        onCancel={() => setPendingSheetPull(null)}
+      />
+
+      {/* Delete Google Sheet in Drive Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingSheetDelete)}
+        title="Hapus Google Sheets dari Drive?"
+        description={`File Google Sheets "${pendingSheetDelete?.name}" akan dihapus permanen dari Google Drive Anda. Data di aplikasi tetap aman.`}
+        confirmLabel="Ya, Hapus dari Drive"
+        busy={isSheetBusy}
+        onConfirm={handleConfirmDeleteGoogleSheet}
+        onCancel={() => setPendingSheetDelete(null)}
+      />
+    </div>
+  );
+}

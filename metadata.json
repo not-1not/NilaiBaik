@@ -1,0 +1,8 @@
+{
+  "name": "NILAIKITA – Sistem Pengolahan Nilai Siswa",
+  "description": "Aplikasi pengolahan nilai hasil belajar Kurikulum Merdeka SD dengan katrol nilai cerdas, deskripsi e-Rapor otomatis, analisis remedial, leger multi-sheet, sinkronisasi Cloud SQL & Firestore, asisten AI Gemini, serta ekspor Google Sheets & Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
