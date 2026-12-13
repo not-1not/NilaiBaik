@@ -155,6 +155,12 @@ export function cloneClassForNextTerm(
           nh: [...oldEntry.nh],
           asts: oldEntry.asts,
           asas: oldEntry.asas,
+          ...(oldEntry.reverseTarget !== undefined
+            ? { reverseTarget: oldEntry.reverseTarget }
+            : {}),
+          ...(oldEntry.reverseAutoCols
+            ? { reverseAutoCols: [...oldEntry.reverseAutoCols] }
+            : {}),
         };
       } else {
         gradesByStudent[newStuId] = DEFAULT_SCORE_ENTRY();
@@ -170,6 +176,9 @@ export function cloneClassForNextTerm(
       katrolQuick: options.resetScores
         ? DEFAULT_KATROL_QUICK(oldSub.kktp)
         : structuredClone(oldSheet?.katrolQuick ?? DEFAULT_KATROL_QUICK(oldSub.kktp)),
+      ...(!options.resetScores && oldSheet?.reverseGrading
+        ? { reverseGrading: structuredClone(oldSheet.reverseGrading) }
+        : {}),
     };
   }
 

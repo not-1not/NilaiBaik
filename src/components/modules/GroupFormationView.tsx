@@ -1,7 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Check, Copy, Shuffle, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Maximize2,
+  Minimize2,
+  Shuffle,
+  Users,
+  X,
+} from 'lucide-react';
 import type { ClassBundle } from '../../types/nilai';
 import { formatScoreDisplay } from '../../utils/calculations';
+import {
+  tryEnterNativeFullscreen,
+  tryExitNativeFullscreen,
+} from '../../utils/fullscreen';
 import {
   formStudyGroups,
   formatGroupsForClipboard,
@@ -14,6 +26,17 @@ interface GroupFormationViewProps {
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
+const GROUP_ACCENT_HEADERS = [
+  'bg-blue-700 text-white',
+  'bg-emerald-700 text-white',
+  'bg-amber-600 text-white',
+  'bg-indigo-700 text-white',
+  'bg-teal-700 text-white',
+  'bg-rose-700 text-white',
+  'bg-sky-700 text-white',
+  'bg-slate-800 text-white',
+];
+
 export function GroupFormationView({ activeClass, onNotify }: GroupFormationViewProps) {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
     activeClass.subjects[0]?.id ?? ''
@@ -24,6 +47,10 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
   );
   const [rollVersion, setRollVersion] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [overlayMode, setOverlayMode] = useState<'closed' | 'popup' | 'fullscreen'>(
+    'closed'
+  );
+  const enteredNativeFsRef = useRef(false);
 
   useEffect(() => {
     setSelectedSubjectId((prev) =>
@@ -72,8 +99,54 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
     rollVersion,
   ]);
 
-  const handleGenerateClick = () => {
+  const closeOverlay = () => {
+    setOverlayMode('closed');
+    if (enteredNativeFsRef.current) {
+      enteredNativeFsRef.current = false;
+      tryExitNativeFullscreen();
+    }
+  };
+
+  const openFullscreen = async () => {
+    setOverlayMode('fullscreen');
+    const entered = await tryEnterNativeFullscreen();
+    enteredNativeFsRef.current = entered;
+  };
+
+  const switchToPopup = () => {
+    setOverlayMode('popup');
+    if (enteredNativeFsRef.current) {
+      enteredNativeFsRef.current = false;
+      tryExitNativeFullscreen();
+    }
+  };
+
+  useEffect(() => {
+    if (overlayMode === 'closed') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeOverlay();
+      }
+    };
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement && enteredNativeFsRef.current) {
+        enteredNativeFsRef.current = false;
+        setOverlayMode('closed');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, [overlayMode]);
+
+  const handleGenerateClick = (openPopup = true) => {
     setRollVersion((v) => v + 1);
+    if (openPopup && activeClass.students.length > 0 && overlayMode === 'closed') {
+      setOverlayMode('popup');
+    }
     onNotify(
       'success',
       `Kelompok belajar (${formation.groups.length} kelompok · ${
@@ -94,6 +167,25 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
   const rounding = activeClass.meta.gradingConfig.roundingMode;
   const totalMale = activeClass.students.filter((s) => s.gender === 'L').length;
   const totalFemale = activeClass.students.filter((s) => s.gender === 'P').length;
+
+  const isFullscreen = overlayMode === 'fullscreen';
+  const projectionGridCols =
+    formation.groups.length <= 2
+      ? 'grid-cols-1 md:grid-cols-2'
+      : formation.groups.length === 3
+      ? 'grid-cols-1 md:grid-cols-3'
+      : formation.groups.length === 4
+      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+      : formation.groups.length <= 6
+      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+
+  const memberNameSizeClass =
+    formation.groups.length <= 2
+      ? 'text-xl sm:text-2xl'
+      : formation.groups.length <= 4
+      ? 'text-lg sm:text-xl'
+      : 'text-base sm:text-lg';
 
   return (
     <div className="space-y-6">
@@ -129,7 +221,17 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
             </button>
             <button
               type="button"
-              onClick={handleGenerateClick}
+              onClick={() => void openFullscreen()}
+              disabled={formation.groups.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              title="Tampilkan pembagian kelompok dalam mode layar penuh untuk proyektor kelas"
+            >
+              <Maximize2 className="w-4 h-4 text-blue-700" />
+              Layar Penuh
+            </button>
+            <button
+              type="button"
+              onClick={() => handleGenerateClick(true)}
               disabled={activeClass.students.length === 0}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
@@ -312,6 +414,184 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
               </ul>
             </section>
           ))}
+        </div>
+      )}
+
+      {/* Near-Fullscreen Pop-up / Classroom Fullscreen Display */}
+      {overlayMode !== 'closed' && formation.groups.length > 0 && (
+        <div
+          className={
+            isFullscreen
+              ? 'fixed inset-0 z-50 bg-[#0F172A] text-white flex flex-col overflow-hidden'
+              : 'fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm p-2 sm:p-5 flex items-center justify-center'
+          }
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tampilan besar pembagian kelompok kelas"
+          onClick={(e) => {
+            if (!isFullscreen && e.target === e.currentTarget) {
+              closeOverlay();
+            }
+          }}
+        >
+          <div
+            className={
+              isFullscreen
+                ? 'w-full h-full flex flex-col overflow-hidden'
+                : 'w-full h-full max-w-[1600px] bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden'
+            }
+          >
+            {/* Projection Header */}
+            <div
+              className={`px-5 sm:px-8 py-4 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+                isFullscreen
+                  ? 'bg-slate-900 border-slate-800 text-white'
+                  : 'bg-[#0F172A] border-slate-800 text-white'
+              }`}
+            >
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight truncate">
+                  Pembagian Kelompok · {activeClass.meta.name}
+                </h2>
+                <div className="text-xs sm:text-sm text-slate-300 mt-0.5 tabular-nums truncate">
+                  {formation.groups.length} Kelompok · {activeClass.students.length} Siswa · Acuan{' '}
+                  {formation.subjectName}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateClick(false)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Shuffle className="w-4 h-4" />
+                  Acak Ulang
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyGroups}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-400" /> Tersalin
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" /> Salin
+                    </>
+                  )}
+                </button>
+                {isFullscreen ? (
+                  <button
+                    type="button"
+                    onClick={switchToPopup}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Minimize2 className="w-4 h-4" />
+                    Keluar Layar Penuh
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void openFullscreen()}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                    Layar Penuh
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closeOverlay}
+                  aria-label="Tutup tampilan kelompok"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-red-950/60 hover:border-red-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <X className="w-4 h-4" />
+                  Tutup
+                </button>
+              </div>
+            </div>
+
+            {/* Large Readable Groups Grid */}
+            <div
+              className={`flex-1 overflow-y-auto p-4 sm:p-7 ${
+                isFullscreen ? 'bg-[#0F172A]' : 'bg-slate-100'
+              }`}
+            >
+              <div className={`grid ${projectionGridCols} gap-4 sm:gap-6`}>
+                {formation.groups.map((grp, idx) => {
+                  const headerColor =
+                    GROUP_ACCENT_HEADERS[idx % GROUP_ACCENT_HEADERS.length];
+                  return (
+                    <section
+                      key={grp.index}
+                      className={`rounded-2xl border overflow-hidden flex flex-col shadow-md ${
+                        isFullscreen
+                          ? 'bg-slate-900 border-slate-700 text-white'
+                          : 'bg-white border-slate-200 text-slate-900'
+                      }`}
+                    >
+                      <div
+                        className={`px-5 py-3.5 flex items-center justify-between gap-3 ${headerColor}`}
+                      >
+                        <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                          {grp.name}
+                        </h3>
+                        <span className="text-xs sm:text-sm font-bold opacity-95 tabular-nums whitespace-nowrap">
+                          {grp.members.length} Siswa · {grp.maleCount}L / {grp.femaleCount}P
+                        </span>
+                      </div>
+
+                      <ul
+                        className={`divide-y flex-1 ${
+                          isFullscreen ? 'divide-slate-800' : 'divide-slate-100'
+                        }`}
+                      >
+                        {grp.members.map((member, mIdx) => (
+                          <li
+                            key={member.student.id}
+                            className="px-5 py-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-baseline gap-3 min-w-0">
+                              <span
+                                className={`font-mono text-sm sm:text-base font-bold tabular-nums shrink-0 ${
+                                  isFullscreen ? 'text-slate-400' : 'text-slate-400'
+                                }`}
+                              >
+                                {mIdx + 1}.
+                              </span>
+                              <span
+                                className={`${memberNameSizeClass} font-bold leading-snug break-words ${
+                                  isFullscreen ? 'text-white' : 'text-slate-900'
+                                }`}
+                              >
+                                {member.student.name}
+                              </span>
+                            </div>
+                            <span
+                              className={`text-sm sm:text-base font-bold tabular-nums shrink-0 ${
+                                member.student.gender === 'L'
+                                  ? isFullscreen
+                                    ? 'text-blue-300'
+                                    : 'text-blue-700'
+                                  : isFullscreen
+                                  ? 'text-rose-300'
+                                  : 'text-rose-700'
+                              }`}
+                            >
+                              {member.student.gender}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

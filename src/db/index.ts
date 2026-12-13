@@ -6,6 +6,13 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
+export const isSqlConfigured = Boolean(
+  process.env['SQL_HOST'] &&
+    process.env['SQL_USER'] &&
+    process.env['SQL_PASSWORD'] &&
+    process.env['SQL_DB_NAME']
+);
+
 export const createPool = () => {
   if (!global._postgresPool) {
     global._postgresPool = new Pool({
@@ -24,5 +31,42 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
-export const db = drizzle(pool, { schema });
+type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>;
+
+let db: DrizzleDb;
+if (isSqlConfigured) {
+  try {
+    const pool = createPool();
+    db = drizzle(pool, { schema });
+  } catch (err) {
+    console.warn('[AI Studio] Database not connected — using mock:', err);
+    const noOp = {
+      findMany: async () => [],
+      findFirst: async () => null,
+      findUnique: async () => null,
+      create: async (d?: { data?: unknown }) => d?.data ?? {},
+      update: async (d?: { data?: unknown }) => d?.data ?? {},
+      delete: async () => ({}),
+    };
+    db = new Proxy({} as DrizzleDb, {
+      get: (_, prop) =>
+        prop === 'query' ? new Proxy({}, { get: () => noOp }) : async () => [],
+    });
+  }
+} else {
+  console.warn('[AI Studio] Cloud SQL env vars not configured — using in-memory fallback');
+  const noOp = {
+    findMany: async () => [],
+    findFirst: async () => null,
+    findUnique: async () => null,
+    create: async (d?: { data?: unknown }) => d?.data ?? {},
+    update: async (d?: { data?: unknown }) => d?.data ?? {},
+    delete: async () => ({}),
+  };
+  db = new Proxy({} as DrizzleDb, {
+    get: (_, prop) =>
+      prop === 'query' ? new Proxy({}, { get: () => noOp }) : async () => [],
+  });
+}
+
+export { db };

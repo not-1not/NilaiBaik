@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Flag,
   Maximize2,
@@ -12,6 +12,10 @@ import {
   Watch,
 } from 'lucide-react';
 import type { ClassroomTimersController } from '../../hooks/useClassroomTimers';
+import {
+  tryEnterNativeFullscreen,
+  tryExitNativeFullscreen,
+} from '../../utils/fullscreen';
 import {
   computeElapsedStopwatchMs,
   formatCountdownMs,
@@ -27,8 +31,11 @@ const COUNTDOWN_PRESETS = [1, 3, 5, 10, 15, 30, 45, 60];
 export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
   const [customMinutes, setCustomMinutes] = useState(5);
   const [customSeconds, setCustomSeconds] = useState(0);
-  const [focusMode, setFocusMode] = useState(false);
+  const [fullscreenTarget, setFullscreenTarget] = useState<
+    'closed' | 'timer' | 'stopwatch' | 'both'
+  >('closed');
   const [stopwatchNow, setStopwatchNow] = useState(() => Date.now());
+  const enteredNativeFsRef = useRef(false);
 
   useEffect(() => {
     if (!timers.stopwatchRunning) return;
@@ -38,6 +45,41 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
     }, 80);
     return () => window.clearInterval(id);
   }, [timers.stopwatchRunning]);
+
+  const closeFullscreen = () => {
+    setFullscreenTarget('closed');
+    if (enteredNativeFsRef.current) {
+      enteredNativeFsRef.current = false;
+      tryExitNativeFullscreen();
+    }
+  };
+
+  const openFullscreen = async (target: 'timer' | 'stopwatch' | 'both') => {
+    setFullscreenTarget(target);
+    const entered = await tryEnterNativeFullscreen();
+    enteredNativeFsRef.current = entered;
+  };
+
+  useEffect(() => {
+    if (fullscreenTarget === 'closed') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeFullscreen();
+      }
+    };
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement && enteredNativeFsRef.current) {
+        enteredNativeFsRef.current = false;
+        setFullscreenTarget('closed');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, [fullscreenTarget]);
 
   const liveStopwatchMs = computeElapsedStopwatchMs(
     timers.stopwatchAccumulatedMs,
@@ -69,6 +111,26 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
 
   return (
     <div className="space-y-6">
+      {/* Module Top Action Strip */}
+      <div className="bg-white rounded-xl border border-slate-200 px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm sm:text-base font-bold text-slate-900">
+            Timer &amp; Stopwatch Kelas
+          </h2>
+          <p className="text-xs text-slate-500">
+            Tampilkan waktu aktivitas kelas secara fokus ke layar proyektor siswa.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void openFullscreen('both')}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+        >
+          <Maximize2 className="w-4 h-4" />
+          Layar Penuh
+        </button>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Panel 1: Countdown Timer */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
@@ -98,12 +160,12 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setFocusMode(true)}
+                onClick={() => void openFullscreen('timer')}
                 aria-label="Mode layar penuh timer"
                 className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
-                Fokus
+                Layar Penuh
               </button>
             </div>
           </div>
@@ -271,14 +333,25 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
 
         {/* Panel 2: Stopwatch */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5 flex flex-col">
-          <div className="pb-3 border-b border-slate-100">
-            <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
-              <Watch className="w-4 h-4 text-blue-700" />
-              Stopwatch &amp; Catatan Putaran
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Mengukur kecepatan membaca, praktik PJOK, atau durasi aktivitas siswa dengan pencatat putaran (lap).
-            </p>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+                <Watch className="w-4 h-4 text-blue-700" />
+                Stopwatch &amp; Catatan Putaran
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Mengukur kecepatan membaca, praktik PJOK, atau durasi aktivitas siswa dengan pencatat putaran (lap).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openFullscreen('stopwatch')}
+              aria-label="Mode layar penuh stopwatch"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              Layar Penuh
+            </button>
           </div>
 
           {/* Digital Stopwatch Display */}
@@ -382,64 +455,276 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
         </section>
       </div>
 
-      {/* Focus / Classroom Projector Overlay */}
-      {focusMode && (
+      {/* Focus / Classroom Fullscreen Overlay (Timer, Stopwatch, or Both) */}
+      {fullscreenTarget !== 'closed' && (
         <div
-          className="fixed inset-0 z-50 bg-[#0F172A] text-white flex flex-col items-center justify-center p-6"
+          className={`fixed inset-0 z-50 text-white flex flex-col p-4 sm:p-6 transition-colors ${
+            fullscreenTarget === 'timer' && isFinished
+              ? 'bg-red-950'
+              : fullscreenTarget === 'timer' && isLowTime
+              ? 'bg-amber-950'
+              : 'bg-[#0F172A]'
+          }`}
           role="dialog"
           aria-modal="true"
-          aria-label="Mode fokus timer kelas"
+          aria-label="Mode layar penuh timer dan stopwatch"
         >
-          <button
-            type="button"
-            onClick={() => setFocusMode(false)}
-            className="absolute top-6 right-6 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            <Minimize2 className="w-4 h-4" />
-            Tutup Mode Fokus
-          </button>
-
-          <div className="text-center space-y-6 max-w-2xl w-full">
-            <div className="text-lg sm:text-xl font-semibold text-blue-300">
-              {timers.countdownLabel || 'Timer Kegiatan Kelas'}
-            </div>
-            <div className="font-mono text-7xl sm:text-9xl font-bold tracking-tight tabular-nums">
-              {countdownFormatted.formatted}
-            </div>
-            <div className="w-full h-3 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-200 ${
-                  isFinished ? 'bg-red-500' : isLowTime ? 'bg-amber-400' : 'bg-blue-500'
+          {/* Fullscreen Top Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setFullscreenTarget('timer')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  fullscreenTarget === 'timer'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
                 }`}
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-center gap-3 pt-4">
+              >
+                Timer
+              </button>
               <button
                 type="button"
-                onClick={
-                  timers.countdownRunning ? timers.pauseCountdown : timers.startCountdown
-                }
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 text-white text-base font-semibold hover:bg-blue-500"
+                onClick={() => setFullscreenTarget('stopwatch')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  fullscreenTarget === 'stopwatch'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
               >
-                {timers.countdownRunning ? (
-                  <>
-                    <Pause className="w-5 h-5" /> Jeda
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-5 h-5" /> Mulai
-                  </>
+                Stopwatch
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenTarget('both')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  fullscreenTarget === 'both'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Timer &amp; Stopwatch
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={closeFullscreen}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Minimize2 className="w-4 h-4" />
+              Keluar Layar Penuh
+            </button>
+          </div>
+
+          {/* Fullscreen Content */}
+          <div className="flex-1 flex items-center justify-center overflow-y-auto py-4">
+            {fullscreenTarget === 'timer' && (
+              <div className="text-center space-y-6 max-w-3xl w-full">
+                <div className="text-lg sm:text-2xl font-semibold text-blue-300">
+                  {timers.countdownLabel || 'Timer Kegiatan Kelas'}
+                </div>
+                <div className="font-mono text-7xl sm:text-9xl lg:text-[10rem] font-bold tracking-tight tabular-nums leading-none">
+                  {countdownFormatted.formatted}
+                </div>
+                <div className="w-full h-3 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-200 ${
+                      isFinished ? 'bg-red-500' : isLowTime ? 'bg-amber-400' : 'bg-blue-500'
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-center gap-3 pt-4">
+                  <button
+                    type="button"
+                    onClick={
+                      timers.countdownRunning ? timers.pauseCountdown : timers.startCountdown
+                    }
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 text-white text-base font-semibold hover:bg-blue-500 whitespace-nowrap"
+                  >
+                    {timers.countdownRunning ? (
+                      <>
+                        <Pause className="w-5 h-5" /> Jeda
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-5 h-5" /> Mulai
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={timers.resetCountdown}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900 text-base font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-5 h-5" /> Reset
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {fullscreenTarget === 'stopwatch' && (
+              <div className="text-center space-y-6 max-w-3xl w-full">
+                <div className="text-lg sm:text-2xl font-semibold text-blue-300">
+                  Stopwatch Kelas
+                </div>
+                <div className="font-mono text-7xl sm:text-9xl lg:text-[9.5rem] font-bold tracking-tight tabular-nums leading-none">
+                  {stopwatchFormatted.formatted}
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={
+                      timers.stopwatchRunning ? timers.pauseStopwatch : timers.startStopwatch
+                    }
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 text-white text-base font-semibold hover:bg-blue-500 whitespace-nowrap"
+                  >
+                    {timers.stopwatchRunning ? (
+                      <>
+                        <Pause className="w-5 h-5" /> Jeda
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-5 h-5" /> Mulai
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={timers.recordStopwatchLap}
+                    disabled={!timers.stopwatchRunning && timers.stopwatchElapsedMs === 0}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-blue-500/40 bg-blue-950/60 text-base font-semibold text-blue-200 hover:bg-blue-900/60 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Flag className="w-5 h-5" /> Putaran
+                  </button>
+                  <button
+                    type="button"
+                    onClick={timers.resetStopwatch}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900 text-base font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-5 h-5" /> Reset
+                  </button>
+                </div>
+                {timers.stopwatchLaps.length > 0 && (
+                  <div className="max-w-lg mx-auto mt-4 rounded-xl border border-slate-800 bg-slate-900/70 divide-y divide-slate-800 max-h-44 overflow-y-auto text-sm">
+                    {timers.stopwatchLaps.slice(0, 6).map((lap) => (
+                      <div
+                        key={lap.lapNumber}
+                        className="px-4 py-2 flex items-center justify-between tabular-nums"
+                      >
+                        <span className="text-slate-300 font-semibold">
+                          Putaran {lap.lapNumber}
+                        </span>
+                        <span className="font-mono text-blue-300">
+                          +{formatStopwatchMs(lap.splitMs).formatted}
+                        </span>
+                        <span className="font-mono font-bold text-white">
+                          {formatStopwatchMs(lap.totalMs).formatted}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={timers.resetCountdown}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900 text-base font-semibold text-slate-200 hover:bg-slate-800"
-              >
-                <RotateCcw className="w-5 h-5" /> Reset
-              </button>
-            </div>
+              </div>
+            )}
+
+            {fullscreenTarget === 'both' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl w-full">
+                {/* Countdown Card */}
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 sm:p-8 flex flex-col items-center justify-between text-center space-y-6">
+                  <div className="text-base sm:text-lg font-semibold text-blue-300 truncate max-w-full">
+                    {timers.countdownLabel || 'Timer Hitung Mundur'}
+                  </div>
+                  <div className="font-mono text-6xl sm:text-7xl xl:text-8xl font-bold tracking-tight tabular-nums">
+                    {countdownFormatted.formatted}
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-200 ${
+                        isFinished ? 'bg-red-500' : isLowTime ? 'bg-amber-400' : 'bg-blue-500'
+                      }`}
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={
+                        timers.countdownRunning
+                          ? timers.pauseCountdown
+                          : timers.startCountdown
+                      }
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-500 whitespace-nowrap"
+                    >
+                      {timers.countdownRunning ? (
+                        <>
+                          <Pause className="w-4 h-4" /> Jeda
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4" /> Mulai
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={timers.resetCountdown}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-sm font-semibold text-slate-200 hover:bg-slate-700 whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-4 h-4" /> Reset
+                    </button>
+                  </div>
+                </div>
+
+                {/* Stopwatch Card */}
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-6 sm:p-8 flex flex-col items-center justify-between text-center space-y-6">
+                  <div className="text-base sm:text-lg font-semibold text-blue-300">
+                    Stopwatch Kelas ({timers.stopwatchLaps.length} putaran)
+                  </div>
+                  <div className="font-mono text-6xl sm:text-7xl xl:text-8xl font-bold tracking-tight tabular-nums">
+                    {stopwatchFormatted.formatted}
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-slate-800/50" />
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={
+                        timers.stopwatchRunning
+                          ? timers.pauseStopwatch
+                          : timers.startStopwatch
+                      }
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-500 whitespace-nowrap"
+                    >
+                      {timers.stopwatchRunning ? (
+                        <>
+                          <Pause className="w-4 h-4" /> Jeda
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4" /> Mulai
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={timers.recordStopwatchLap}
+                      disabled={!timers.stopwatchRunning && timers.stopwatchElapsedMs === 0}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-blue-500/40 bg-blue-950/60 text-sm font-semibold text-blue-200 hover:bg-blue-900/60 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Flag className="w-4 h-4" /> Putaran
+                    </button>
+                    <button
+                      type="button"
+                      onClick={timers.resetStopwatch}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-sm font-semibold text-slate-200 hover:bg-slate-700 whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-4 h-4" /> Reset
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

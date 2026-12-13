@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
   Eraser,
   ExternalLink,
   FileSpreadsheet,
   FileUp,
   Info,
+  SlidersHorizontal,
+  Sparkles,
   Wand2,
 } from 'lucide-react';
 import { getWorkspaceAccessToken } from '../../services/firebase';
@@ -15,7 +18,9 @@ import {
   type SheetExportResult,
 } from '../../services/googleWorkspace';
 import type {
+  AssessmentColumnKey,
   ClassBundle,
+  ReverseGradingConfig,
   StudentScoreEntry,
   SubjectScoreSheet,
 } from '../../types/nilai';
@@ -26,8 +31,15 @@ import {
   DEFAULT_SCORE_ENTRY,
   formatScoreDisplay,
   parseScoreInput,
+  roundScore,
 } from '../../utils/calculations';
 import type { ParsedScoreImportRow } from '../../utils/excelImport';
+import {
+  DEFAULT_REVERSE_GRADING,
+  recalculateReverseGradingSheet,
+  solveReverseGradingForStudent,
+  type ReverseSolveResult,
+} from '../../utils/reverseGrading';
 import {
   formatSheetSyncSummary,
   hasSheetSyncChanges,
@@ -62,6 +74,7 @@ export function GradesView({
   );
   const [batchTargetCol, setBatchTargetCol] = useState<string>('asts');
   const [batchFillScore, setBatchFillScore] = useState<string>('75');
+  const [batchReverseTargetInput, setBatchReverseTargetInput] = useState<string>('75');
   const [showBatchClearConfirm, setShowBatchClearConfirm] = useState(false);
   const [showExcelScoreModal, setShowExcelScoreModal] = useState(false);
 
@@ -75,6 +88,7 @@ export function GradesView({
   } | null>(null);
 
   const cellRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const targetRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
   useEffect(() => {
     if (!activeClass.subjects.some((s) => s.id === selectedSubjectId)) {
@@ -96,6 +110,18 @@ export function GradesView({
     ? activeClass.scores[subject.id]
     : undefined;
 
+  const reverseConfig: ReverseGradingConfig = useMemo(() => {
+    const kktp = subject?.kktp ?? 75;
+    return sheet?.reverseGrading ?? DEFAULT_REVERSE_GRADING(kktp);
+  }, [sheet?.reverseGrading, subject?.kktp]);
+
+  useEffect(() => {
+    if (!subject) return;
+    const baseTarget =
+      sheet?.reverseGrading?.defaultTarget ?? subject.kktp ?? 75;
+    setBatchReverseTargetInput(String(baseTarget));
+  }, [subject?.id, subject?.kktp, sheet?.reverseGrading?.defaultTarget]);
+
   const enabledNhIndices = useMemo(() => {
     if (!subject) return [];
     return subject.nhColumns
@@ -104,15 +130,31 @@ export function GradesView({
   }, [subject]);
 
   const editableCols = useMemo(() => {
-    const cols: { type: 'nh' | 'asts' | 'asas'; nhIdx?: number; key: string; label: string }[] =
-      enabledNhIndices.map((item) => ({
-        type: 'nh',
-        nhIdx: item.idx,
-        key: `nh_${item.idx}`,
-        label: item.col.label || item.col.key,
-      }));
-    cols.push({ type: 'asts', key: 'asts', label: 'ASTS' });
-    cols.push({ type: 'asas', key: 'asas', label: 'ASAS' });
+    const cols: {
+      type: 'nh' | 'asts' | 'asas';
+      nhIdx?: number;
+      key: string;
+      assessmentKey: AssessmentColumnKey;
+      label: string;
+    }[] = enabledNhIndices.map((item) => ({
+      type: 'nh',
+      nhIdx: item.idx,
+      key: `nh_${item.idx}`,
+      assessmentKey: `NH${item.idx + 1}` as AssessmentColumnKey,
+      label: item.col.label || item.col.key,
+    }));
+    cols.push({
+      type: 'asts',
+      key: 'asts',
+      assessmentKey: 'ASTS',
+      label: 'ASTS',
+    });
+    cols.push({
+      type: 'asas',
+      key: 'asas',
+      assessmentKey: 'ASAS',
+      label: 'ASAS',
+    });
     return cols;
   }, [enabledNhIndices]);
 
@@ -125,6 +167,56 @@ export function GradesView({
       activeClass.meta.gradingConfig
     );
   }, [activeClass.students, activeClass.meta.gradingConfig, subject, sheet]);
+
+  const reverseDiagnostics = useMemo(() => {
+    const byStudent: Record<string, ReverseSolveResult> = {};
+    let unachievableCount = 0;
+    let missingManualCount = 0;
+    let okCount = 0;
+    let noAutoCount = 0;
+
+    if (!subject || !reverseConfig.enabled) {
+      return {
+        byStudent,
+        unachievableCount,
+        missingManualCount,
+        okCount,
+        noAutoCount,
+      };
+    }
+
+    for (const stu of activeClass.students) {
+      const entry = sheet?.gradesByStudent?.[stu.id] ?? DEFAULT_SCORE_ENTRY();
+      const res = solveReverseGradingForStudent({
+        studentId: stu.id,
+        subject,
+        entry,
+        targetScore: entry.reverseTarget,
+        manualCols: reverseConfig.manualCols,
+        config: activeClass.meta.gradingConfig,
+      });
+      byStudent[stu.id] = res;
+      if (res.status === 'ok') okCount++;
+      else if (res.status === 'unachievable') unachievableCount++;
+      else if (res.status === 'missing_manual') missingManualCount++;
+      else if (res.status === 'no_auto') noAutoCount++;
+    }
+
+    return {
+      byStudent,
+      unachievableCount,
+      missingManualCount,
+      okCount,
+      noAutoCount,
+    };
+  }, [
+    subject,
+    reverseConfig.enabled,
+    reverseConfig.manualCols,
+    activeClass.students,
+    activeClass.meta.gradingConfig,
+    sheet?.gradesByStudent,
+  ]);
 
   if (!subject || activeClass.students.length === 0) {
     return (
@@ -147,7 +239,30 @@ export function GradesView({
       gradesByStudent: {},
       katrolFinal: DEFAULT_KATROL_FINAL(subject.kktp),
       katrolQuick: DEFAULT_KATROL_QUICK(subject.kktp),
+      reverseGrading: DEFAULT_REVERSE_GRADING(subject.kktp),
     };
+
+  const applyReverseToEntryIfActive = (
+    studentId: string,
+    draftEntry: StudentScoreEntry,
+    activeReverseCfg: ReverseGradingConfig
+  ): StudentScoreEntry => {
+    if (
+      !activeReverseCfg.enabled ||
+      draftEntry.reverseTarget === null ||
+      draftEntry.reverseTarget === undefined
+    ) {
+      return draftEntry;
+    }
+    return solveReverseGradingForStudent({
+      studentId,
+      subject,
+      entry: draftEntry,
+      targetScore: draftEntry.reverseTarget,
+      manualCols: activeReverseCfg.manualCols,
+      config: activeClass.meta.gradingConfig,
+    }).nextEntry;
+  };
 
   const commitCellValue = (
     studentId: string,
@@ -155,23 +270,36 @@ export function GradesView({
     parsed: number | null
   ) => {
     const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
     const prevEntry: StudentScoreEntry =
       currentSheet.gradesByStudent[studentId] ?? DEFAULT_SCORE_ENTRY();
-    const nextEntry: StudentScoreEntry = {
+    const draftEntry: StudentScoreEntry = {
       nh: [...prevEntry.nh],
       asts: prevEntry.asts,
       asas: prevEntry.asas,
+      reverseTarget: prevEntry.reverseTarget,
+      reverseAutoCols: prevEntry.reverseAutoCols
+        ? [...prevEntry.reverseAutoCols]
+        : undefined,
     };
     if (col.type === 'nh' && col.nhIdx !== undefined) {
-      nextEntry.nh[col.nhIdx] = parsed;
+      draftEntry.nh[col.nhIdx] = parsed;
     } else if (col.type === 'asts') {
-      nextEntry.asts = parsed;
+      draftEntry.asts = parsed;
     } else if (col.type === 'asas') {
-      nextEntry.asas = parsed;
+      draftEntry.asas = parsed;
     }
+
+    const nextEntry = applyReverseToEntryIfActive(
+      studentId,
+      draftEntry,
+      activeReverseCfg
+    );
 
     onUpdateScoreSheet(subject.id, {
       ...currentSheet,
+      reverseGrading: activeReverseCfg,
       gradesByStudent: {
         ...currentSheet.gradesByStudent,
         [studentId]: nextEntry,
@@ -204,6 +332,211 @@ export function GradesView({
     setEditingCell(null);
   };
 
+  const handleToggleReverseGrading = () => {
+    const currentSheet = ensureSheet();
+    const prevReverse =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    const nextEnabled = !prevReverse.enabled;
+    const nextReverse: ReverseGradingConfig = {
+      ...prevReverse,
+      enabled: nextEnabled,
+    };
+
+    if (nextEnabled) {
+      const { nextSheet } = recalculateReverseGradingSheet({
+        students: activeClass.students,
+        subject,
+        sheet: { ...currentSheet, reverseGrading: nextReverse },
+        config: activeClass.meta.gradingConfig,
+      });
+      onUpdateScoreSheet(subject.id, nextSheet);
+      onNotify(
+        'info',
+        `Perhitungan Nilai Terbalik diaktifkan untuk ${subject.name}.`
+      );
+    } else {
+      onUpdateScoreSheet(subject.id, {
+        ...currentSheet,
+        reverseGrading: nextReverse,
+      });
+      onNotify(
+        'info',
+        `Perhitungan Nilai Terbalik dinonaktifkan. Mode input reguler aktif kembali.`
+      );
+    }
+    setEditingCell(null);
+  };
+
+  const handleToggleManualCol = (colKey: AssessmentColumnKey) => {
+    const currentSheet = ensureSheet();
+    const prevReverse =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    const exists = prevReverse.manualCols.includes(colKey);
+    const nextManualCols = exists
+      ? prevReverse.manualCols.filter((c) => c !== colKey)
+      : [...prevReverse.manualCols, colKey];
+
+    const { nextSheet } = recalculateReverseGradingSheet({
+      students: activeClass.students,
+      subject,
+      sheet: {
+        ...currentSheet,
+        reverseGrading: {
+          ...prevReverse,
+          enabled: true,
+          manualCols: nextManualCols,
+        },
+      },
+      config: activeClass.meta.gradingConfig,
+    });
+    onUpdateScoreSheet(subject.id, nextSheet);
+    setEditingCell(null);
+  };
+
+  const handleTargetChange = (studentId: string, rawValue: string) => {
+    const cellKey = `${studentId}_reverseTarget`;
+    setEditingCell({ key: cellKey, value: rawValue });
+    if (/^\d+[.,]$/.test(rawValue.trim())) {
+      return;
+    }
+    const parsed = parseScoreInput(rawValue);
+    const targetRounded =
+      parsed !== null
+        ? roundScore(parsed, activeClass.meta.gradingConfig.roundingMode)
+        : null;
+
+    const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    const prevEntry =
+      currentSheet.gradesByStudent[studentId] ?? DEFAULT_SCORE_ENTRY();
+
+    const draftEntry: StudentScoreEntry = {
+      nh: [...prevEntry.nh],
+      asts: prevEntry.asts,
+      asas: prevEntry.asas,
+      reverseTarget: targetRounded,
+      reverseAutoCols:
+        targetRounded === null ? [] : prevEntry.reverseAutoCols,
+    };
+
+    const nextEntry = applyReverseToEntryIfActive(
+      studentId,
+      draftEntry,
+      activeReverseCfg
+    );
+
+    onUpdateScoreSheet(subject.id, {
+      ...currentSheet,
+      reverseGrading: activeReverseCfg,
+      gradesByStudent: {
+        ...currentSheet.gradesByStudent,
+        [studentId]: nextEntry,
+      },
+    });
+  };
+
+  const handleTargetBlur = (studentId: string, rawValue: string) => {
+    const parsed = parseScoreInput(rawValue);
+    const targetRounded =
+      parsed !== null
+        ? roundScore(parsed, activeClass.meta.gradingConfig.roundingMode)
+        : null;
+
+    const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    const prevEntry =
+      currentSheet.gradesByStudent[studentId] ?? DEFAULT_SCORE_ENTRY();
+
+    const draftEntry: StudentScoreEntry = {
+      nh: [...prevEntry.nh],
+      asts: prevEntry.asts,
+      asas: prevEntry.asas,
+      reverseTarget: targetRounded,
+      reverseAutoCols:
+        targetRounded === null ? [] : prevEntry.reverseAutoCols,
+    };
+
+    const nextEntry = applyReverseToEntryIfActive(
+      studentId,
+      draftEntry,
+      activeReverseCfg
+    );
+
+    onUpdateScoreSheet(subject.id, {
+      ...currentSheet,
+      reverseGrading: activeReverseCfg,
+      gradesByStudent: {
+        ...currentSheet.gradesByStudent,
+        [studentId]: nextEntry,
+      },
+    });
+    setEditingCell(null);
+  };
+
+  const handleApplyBatchTarget = () => {
+    const parsed = parseScoreInput(batchReverseTargetInput);
+    if (parsed === null) {
+      onNotify('error', 'Masukkan target nilai akhir rapor antara 0–100.');
+      return;
+    }
+    const targetRounded = roundScore(
+      parsed,
+      activeClass.meta.gradingConfig.roundingMode
+    );
+    const currentSheet = ensureSheet();
+    const prevReverse =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    const nextGrades = { ...currentSheet.gradesByStudent };
+
+    for (const stu of activeClass.students) {
+      const prev = nextGrades[stu.id] ?? DEFAULT_SCORE_ENTRY();
+      nextGrades[stu.id] = {
+        nh: [...prev.nh],
+        asts: prev.asts,
+        asas: prev.asas,
+        reverseTarget: targetRounded,
+        reverseAutoCols: prev.reverseAutoCols,
+      };
+    }
+
+    const { nextSheet, resultsByStudent } = recalculateReverseGradingSheet({
+      students: activeClass.students,
+      subject,
+      sheet: {
+        ...currentSheet,
+        reverseGrading: {
+          ...prevReverse,
+          enabled: true,
+          defaultTarget: targetRounded,
+        },
+        gradesByStudent: nextGrades,
+      },
+      config: activeClass.meta.gradingConfig,
+    });
+
+    onUpdateScoreSheet(subject.id, nextSheet);
+    setBatchReverseTargetInput(String(targetRounded));
+    setEditingCell(null);
+
+    const resultsList = Object.values(resultsByStudent);
+    const unachievable = resultsList.filter((r) => r.status === 'unachievable').length;
+    const missing = resultsList.filter((r) => r.status === 'missing_manual').length;
+
+    if (unachievable > 0 || missing > 0) {
+      onNotify(
+        'info',
+        `Target ${targetRounded} diterapkan. ${unachievable > 0 ? `${unachievable} siswa targetnya belum dapat dicapai.` : ''} ${missing > 0 ? `${missing} siswa masih menunggu nilai manual.` : ''}`.trim()
+      );
+    } else {
+      onNotify(
+        'success',
+        `Target nilai akhir ${targetRounded} diterapkan dan dihitung otomatis untuk ${activeClass.students.length} siswa.`
+      );
+    }
+  };
+
   const handleBatchFillEmpty = () => {
     const col = editableCols.find((c) => c.key === batchTargetCol);
     if (!col) return;
@@ -214,6 +547,19 @@ export function GradesView({
     }
 
     const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    if (
+      activeReverseCfg.enabled &&
+      !activeReverseCfg.manualCols.includes(col.assessmentKey)
+    ) {
+      onNotify(
+        'error',
+        `Kolom ${col.label} sedang dalam mode Otomatis. Jadikan Manual terlebih dahulu jika ingin mengisinya.`
+      );
+      return;
+    }
+
     const nextGrades = { ...currentSheet.gradesByStudent };
     let filledCount = 0;
 
@@ -223,6 +569,10 @@ export function GradesView({
         nh: [...prev.nh],
         asts: prev.asts,
         asas: prev.asas,
+        reverseTarget: prev.reverseTarget,
+        reverseAutoCols: prev.reverseAutoCols
+          ? [...prev.reverseAutoCols]
+          : undefined,
       };
       if (col.type === 'nh' && col.nhIdx !== undefined && entry.nh[col.nhIdx] === null) {
         entry.nh[col.nhIdx] = parsed;
@@ -234,7 +584,11 @@ export function GradesView({
         entry.asas = parsed;
         filledCount++;
       }
-      nextGrades[stu.id] = entry;
+      nextGrades[stu.id] = applyReverseToEntryIfActive(
+        stu.id,
+        entry,
+        activeReverseCfg
+      );
     }
 
     onUpdateScoreSheet(subject.id, { ...currentSheet, gradesByStudent: nextGrades });
@@ -253,6 +607,19 @@ export function GradesView({
       return;
     }
     const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
+    if (
+      activeReverseCfg.enabled &&
+      !activeReverseCfg.manualCols.includes(col.assessmentKey)
+    ) {
+      setShowBatchClearConfirm(false);
+      onNotify(
+        'error',
+        `Kolom ${col.label} sedang dalam mode Otomatis. Jadikan Manual terlebih dahulu jika ingin mengosongkannya.`
+      );
+      return;
+    }
     const nextGrades = { ...currentSheet.gradesByStudent };
 
     for (const stu of activeClass.students) {
@@ -261,6 +628,10 @@ export function GradesView({
         nh: [...prev.nh],
         asts: prev.asts,
         asas: prev.asas,
+        reverseTarget: prev.reverseTarget,
+        reverseAutoCols: prev.reverseAutoCols
+          ? [...prev.reverseAutoCols]
+          : undefined,
       };
       if (col.type === 'nh' && col.nhIdx !== undefined) {
         entry.nh[col.nhIdx] = null;
@@ -269,7 +640,11 @@ export function GradesView({
       } else if (col.type === 'asas') {
         entry.asas = null;
       }
-      nextGrades[stu.id] = entry;
+      nextGrades[stu.id] = applyReverseToEntryIfActive(
+        stu.id,
+        entry,
+        activeReverseCfg
+      );
     }
 
     onUpdateScoreSheet(subject.id, { ...currentSheet, gradesByStudent: nextGrades });
@@ -296,6 +671,8 @@ export function GradesView({
     }
 
     const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
     const nextGradesByStudent = { ...currentSheet.gradesByStudent };
     let updatedCount = 0;
 
@@ -308,12 +685,22 @@ export function GradesView({
         nh: [...prevEntry.nh],
         asts: prevEntry.asts,
         asas: prevEntry.asas,
+        reverseTarget: prevEntry.reverseTarget,
+        reverseAutoCols: prevEntry.reverseAutoCols
+          ? [...prevEntry.reverseAutoCols]
+          : undefined,
       };
       const cells = line.split('\t');
       cells.forEach((cellVal, cOffset) => {
         const targetCol = startCol + cOffset;
         if (targetCol >= editableCols.length) return;
         const colDef = editableCols[targetCol];
+        if (
+          activeReverseCfg.enabled &&
+          !activeReverseCfg.manualCols.includes(colDef.assessmentKey)
+        ) {
+          return;
+        }
         const parsed = parseScoreInput(cellVal);
         if (colDef.type === 'nh' && colDef.nhIdx !== undefined) {
           entry.nh[colDef.nhIdx] = parsed;
@@ -324,7 +711,11 @@ export function GradesView({
         }
         updatedCount++;
       });
-      nextGradesByStudent[student.id] = entry;
+      nextGradesByStudent[student.id] = applyReverseToEntryIfActive(
+        student.id,
+        entry,
+        activeReverseCfg
+      );
     });
 
     onUpdateScoreSheet(subject.id, {
@@ -440,6 +831,8 @@ export function GradesView({
 
   const handleApplyExcelScores = (rows: ParsedScoreImportRow[]) => {
     const currentSheet = ensureSheet();
+    const activeReverseCfg =
+      currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
     const nextGrades = { ...currentSheet.gradesByStudent };
     let appliedStudents = 0;
 
@@ -452,11 +845,20 @@ export function GradesView({
           mergedNh[i] = row.entry.nh[i];
         }
       }
-      nextGrades[row.matchedStudentId] = {
+      const mergedEntry: StudentScoreEntry = {
         nh: mergedNh,
         asts: row.entry.asts !== null ? row.entry.asts : prev.asts,
         asas: row.entry.asas !== null ? row.entry.asas : prev.asas,
+        reverseTarget: prev.reverseTarget,
+        reverseAutoCols: prev.reverseAutoCols
+          ? [...prev.reverseAutoCols]
+          : undefined,
       };
+      nextGrades[row.matchedStudentId] = applyReverseToEntryIfActive(
+        row.matchedStudentId,
+        mergedEntry,
+        activeReverseCfg
+      );
       appliedStudents++;
     }
 
@@ -513,6 +915,20 @@ export function GradesView({
           )}
           <button
             type="button"
+            role="switch"
+            aria-checked={reverseConfig.enabled}
+            onClick={handleToggleReverseGrading}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              reverseConfig.enabled
+                ? 'bg-indigo-700 border-indigo-700 text-white hover:bg-indigo-800'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Nilai Terbalik: {reverseConfig.enabled ? 'Aktif' : 'Nonaktif'}
+          </button>
+          <button
+            type="button"
             onClick={() => setShowExcelScoreModal(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
           >
@@ -530,6 +946,129 @@ export function GradesView({
           </button>
         </div>
       </div>
+
+      {reverseConfig.enabled && (
+        <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-indigo-700 shrink-0" />
+                Mode Perhitungan Nilai Terbalik Aktif
+              </h3>
+              <p className="text-xs text-indigo-900/80 mt-0.5">
+                Pilih komponen yang diisi manual, lalu tentukan <strong>Target Rapor</strong> per siswa atau secara massal. Komponen lain dihitung otomatis secara merata dengan variasi wajar.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label
+                htmlFor="reverse-batch-target"
+                className="text-xs font-semibold text-indigo-950 whitespace-nowrap"
+              >
+                Target Massal:
+              </label>
+              <input
+                id="reverse-batch-target"
+                type="text"
+                inputMode="decimal"
+                value={batchReverseTargetInput}
+                onChange={(e) => setBatchReverseTargetInput(e.target.value)}
+                className="w-20 rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-mono text-center font-semibold text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              />
+              <button
+                type="button"
+                onClick={handleApplyBatchTarget}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-xs font-semibold hover:bg-indigo-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                Terapkan ke Semua Siswa
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-indigo-200/70">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-indigo-950 mr-1 whitespace-nowrap">
+                Komponen Manual:
+              </span>
+              {editableCols.map((colDef) => {
+                const isManual = reverseConfig.manualCols.includes(
+                  colDef.assessmentKey
+                );
+                return (
+                  <button
+                    key={colDef.key}
+                    type="button"
+                    onClick={() => handleToggleManualCol(colDef.assessmentKey)}
+                    className={`px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      isManual
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
+                    }`}
+                    title={
+                      isManual
+                        ? `${colDef.label}: diisi manual (klik untuk jadikan Otomatis)`
+                        : `${colDef.label}: dihitung otomatis (klik untuk jadikan Manual)`
+                    }
+                  >
+                    {colDef.label} · {isManual ? 'Manual' : 'Otomatis'}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px] text-indigo-900/85 tabular-nums shrink-0">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="inline-block w-3 h-3 rounded bg-indigo-100 border border-indigo-300" />
+                Otomatis
+              </span>
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="inline-block w-3 h-3 rounded bg-white border border-slate-300" />
+                Manual
+              </span>
+            </div>
+          </div>
+
+          {(reverseDiagnostics.unachievableCount > 0 ||
+            reverseDiagnostics.missingManualCount > 0 ||
+            reverseDiagnostics.noAutoCount > 0 ||
+            isKatrolAny) && (
+            <div className="flex flex-col gap-1.5 pt-1 text-xs">
+              {reverseDiagnostics.unachievableCount > 0 && (
+                <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950 font-medium">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    <strong>Peringatan:</strong> {reverseDiagnostics.unachievableCount} siswa memiliki target nilai yang tidak dapat dicapai dengan nilai manual saat ini (nilai otomatis dibatasi pada rentang 0–100).
+                  </span>
+                </div>
+              )}
+              {reverseDiagnostics.missingManualCount > 0 && (
+                <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-white/80 px-3 py-2 text-slate-700">
+                  <Info className="w-4 h-4 text-blue-700 shrink-0" />
+                  <span>
+                    {reverseDiagnostics.missingManualCount} siswa menunggu pengisian seluruh komponen manual sebelum komponen otomatis dihitung.
+                  </span>
+                </div>
+              )}
+              {reverseDiagnostics.noAutoCount > 0 && (
+                <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    Semua komponen saat ini dipilih sebagai Manual. Sisakan minimal 1 komponen Otomatis agar sistem dapat menghitung nilai.
+                  </span>
+                </div>
+              )}
+              {isKatrolAny && (
+                <div className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-white/80 px-3 py-2 text-indigo-900">
+                  <Info className="w-4 h-4 text-indigo-700 shrink-0" />
+                  <span>
+                    Katrol nilai aktif pada mapel ini: Nilai Terbalik menargetkan nilai akhir murni sebelum penyesuaian katrol.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {createdSheet && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-emerald-950">
@@ -622,38 +1161,93 @@ export function GradesView({
                 <th className="px-3 py-3 min-w-[200px] sticky left-0 bg-slate-50 z-20 border-r border-slate-200">
                   Nama Siswa
                 </th>
-                {enabledNhIndices.map(({ col }) => (
-                  <th
-                    key={col.key}
-                    className="px-2 py-3 min-w-[78px] text-center border-r border-slate-200"
-                    title={col.tp || col.label}
-                  >
-                    <div className="font-bold text-slate-800">{col.label}</div>
-                    <div className="text-[11px] font-normal text-slate-400">{col.key}</div>
-                  </th>
-                ))}
+                {enabledNhIndices.map(({ col }) => {
+                  const colKey = col.key as AssessmentColumnKey;
+                  const isManual = reverseConfig.manualCols.includes(colKey);
+                  return (
+                    <th
+                      key={col.key}
+                      className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200"
+                      title={col.tp || col.label}
+                    >
+                      <div className="font-bold text-slate-800">{col.label}</div>
+                      <div className="text-[11px] font-normal text-slate-400">
+                        {col.key}
+                        {reverseConfig.enabled && (
+                          <span
+                            className={`ml-1 font-semibold ${
+                              isManual ? 'text-slate-600' : 'text-indigo-700'
+                            }`}
+                          >
+                            · {isManual ? 'M' : 'Auto'}
+                          </span>
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
                 <th className="px-2.5 py-3 min-w-[80px] text-center bg-slate-100/80 border-r border-slate-200">
                   Rata NH
                 </th>
-                <th className="px-2 py-3 min-w-[78px] text-center border-r border-slate-200">
-                  ASTS
+                <th className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200">
+                  <div>ASTS</div>
+                  {reverseConfig.enabled && (
+                    <div
+                      className={`text-[10px] font-semibold ${
+                        reverseConfig.manualCols.includes('ASTS')
+                          ? 'text-slate-600'
+                          : 'text-indigo-700'
+                      }`}
+                    >
+                      {reverseConfig.manualCols.includes('ASTS') ? 'Manual' : 'Otomatis'}
+                    </div>
+                  )}
                 </th>
-                <th className="px-2 py-3 min-w-[78px] text-center border-r border-slate-200">
-                  ASAS
+                <th className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200">
+                  <div>ASAS</div>
+                  {reverseConfig.enabled && (
+                    <div
+                      className={`text-[10px] font-semibold ${
+                        reverseConfig.manualCols.includes('ASAS')
+                          ? 'text-slate-600'
+                          : 'text-indigo-700'
+                      }`}
+                    >
+                      {reverseConfig.manualCols.includes('ASAS') ? 'Manual' : 'Otomatis'}
+                    </div>
+                  )}
                 </th>
+                {reverseConfig.enabled && (
+                  <th className="px-2.5 py-3 min-w-[96px] text-center bg-indigo-50/80 text-indigo-950 border-r border-slate-200">
+                    <div>Target Rapor</div>
+                    <div className="text-[10px] font-normal text-indigo-700">
+                      0–100
+                    </div>
+                  </th>
+                )}
                 <th className="px-3 py-3 min-w-[96px] text-center bg-blue-50/70 text-blue-900 border-r border-slate-200">
                   Nilai Akhir
                 </th>
-                <th className="px-3 py-3 min-w-[116px] text-center">Status</th>
+                <th className="px-3 py-3 min-w-[136px] text-center">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {activeClass.students.map((stu, rowIdx) => {
                 const entry = sheet?.gradesByStudent?.[stu.id] ?? DEFAULT_SCORE_ENTRY();
                 const res = computedResults[stu.id];
+                const revDiag = reverseDiagnostics.byStudent[stu.id];
                 const displayNhAvg = sheet?.katrolQuick?.enabled
                   ? res?.effectiveNhAvg ?? null
                   : res?.rawNhAvg ?? null;
+
+                const targetKey = `${stu.id}_reverseTarget`;
+                const targetVal = entry.reverseTarget;
+                const targetDisplay =
+                  editingCell?.key === targetKey
+                    ? editingCell.value
+                    : targetVal !== null && targetVal !== undefined
+                    ? String(targetVal)
+                    : '';
 
                 return (
                   <tr key={stu.id} className="hover:bg-slate-50/60">
@@ -674,6 +1268,15 @@ export function GradesView({
                           : entry.asas;
                       const isEmpty = rawVal === null || rawVal === undefined;
                       const isBelowKktp = !isEmpty && rawVal < subject.kktp;
+                      const isAutoMarked =
+                        reverseConfig.enabled &&
+                        !reverseConfig.manualCols.includes(colDef.assessmentKey) &&
+                        Boolean(entry.reverseAutoCols?.includes(colDef.assessmentKey)) &&
+                        !isEmpty;
+                      const isAutoColumnInReverse =
+                        reverseConfig.enabled &&
+                        !reverseConfig.manualCols.includes(colDef.assessmentKey);
+
                       const displayVal =
                         editingCell?.key === cellKey
                           ? editingCell.value
@@ -685,38 +1288,69 @@ export function GradesView({
                         <td
                           key={colDef.key}
                           className={`p-1 border-r border-slate-100 ${
-                            isEmpty ? 'bg-slate-50/70' : ''
+                            isAutoMarked
+                              ? 'bg-indigo-50/60'
+                              : isEmpty
+                              ? 'bg-slate-50/70'
+                              : ''
                           }`}
                         >
-                          <input
-                            ref={(el) => {
-                              cellRefs.current[`${rowIdx}_${colIdx}`] = el;
-                            }}
-                            type="text"
-                            inputMode="decimal"
-                            aria-label={`${colDef.label} untuk ${stu.name}`}
-                            value={displayVal}
-                            placeholder="–"
-                            onFocus={() =>
-                              setEditingCell({
-                                key: cellKey,
-                                value: isEmpty ? '' : String(rawVal),
-                              })
-                            }
-                            onChange={(e) =>
-                              handleCellChange(cellKey, stu.id, colDef, e.target.value)
-                            }
-                            onBlur={(e) => handleCellBlur(stu.id, colDef, e.target.value)}
-                            onPaste={(e) => handleGridPaste(e, rowIdx, colIdx)}
-                            onKeyDown={(e) => handleKeyDown(e, rowIdx, colIdx)}
-                            className={`w-full text-center py-1.5 px-1 rounded font-mono text-xs sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white ${
-                              isEmpty
-                                ? 'bg-transparent text-slate-400 placeholder:text-slate-300'
-                                : isBelowKktp
-                                ? 'bg-red-50/70 text-red-700 font-semibold'
-                                : 'bg-white text-slate-900 font-medium'
-                            }`}
-                          />
+                          <div className="relative">
+                            <input
+                              ref={(el) => {
+                                cellRefs.current[`${rowIdx}_${colIdx}`] = el;
+                              }}
+                              type="text"
+                              inputMode="decimal"
+                              readOnly={isAutoColumnInReverse}
+                              aria-label={`${colDef.label} untuk ${stu.name}${
+                                isAutoMarked ? ' (nilai otomatis)' : ''
+                              }`}
+                              title={
+                                isAutoColumnInReverse
+                                  ? 'Nilai dihitung otomatis oleh Nilai Terbalik. Ubah target atau tandai kolom sebagai Manual untuk mengedit.'
+                                  : undefined
+                              }
+                              value={displayVal}
+                              placeholder="–"
+                              onFocus={() => {
+                                if (isAutoColumnInReverse) return;
+                                setEditingCell({
+                                  key: cellKey,
+                                  value: isEmpty ? '' : String(rawVal),
+                                });
+                              }}
+                              onChange={(e) => {
+                                if (isAutoColumnInReverse) return;
+                                handleCellChange(cellKey, stu.id, colDef, e.target.value);
+                              }}
+                              onBlur={(e) => {
+                                if (isAutoColumnInReverse) return;
+                                handleCellBlur(stu.id, colDef, e.target.value);
+                              }}
+                              onPaste={(e) => handleGridPaste(e, rowIdx, colIdx)}
+                              onKeyDown={(e) => handleKeyDown(e, rowIdx, colIdx)}
+                              className={`w-full text-center py-1.5 px-1 rounded font-mono text-xs sm:text-sm tabular-nums focus:outline-none focus:ring-2 ${
+                                isAutoMarked
+                                  ? 'bg-indigo-50/90 border border-indigo-200 text-indigo-900 font-semibold pr-7 focus:ring-indigo-500 cursor-default'
+                                  : isAutoColumnInReverse
+                                  ? 'bg-indigo-50/30 border border-dashed border-indigo-200 text-slate-500 cursor-default focus:ring-indigo-400'
+                                  : isEmpty
+                                  ? 'bg-transparent text-slate-400 placeholder:text-slate-300 focus:ring-blue-600 focus:bg-white'
+                                  : isBelowKktp
+                                  ? 'bg-red-50/70 text-red-700 font-semibold focus:ring-blue-600 focus:bg-white'
+                                  : 'bg-white text-slate-900 font-medium focus:ring-blue-600 focus:bg-white'
+                              }`}
+                            />
+                            {isAutoMarked && (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 rounded bg-indigo-200/80 px-1 py-0.5 text-[9px] font-bold uppercase tracking-tight text-indigo-900"
+                              >
+                                Auto
+                              </span>
+                            )}
+                          </div>
                         </td>
                       );
 
@@ -734,6 +1368,64 @@ export function GradesView({
                       return cellNode;
                     })}
 
+                    {reverseConfig.enabled && (
+                      <td
+                        className={`p-1 border-r border-slate-200 ${
+                          revDiag?.status === 'unachievable'
+                            ? 'bg-amber-50'
+                            : 'bg-indigo-50/40'
+                        }`}
+                      >
+                        <input
+                          ref={(el) => {
+                            targetRefs.current[rowIdx] = el;
+                          }}
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={`Target nilai rapor untuk ${stu.name}`}
+                          placeholder="Target"
+                          value={targetDisplay}
+                          onFocus={() =>
+                            setEditingCell({
+                              key: targetKey,
+                              value:
+                                targetVal !== null && targetVal !== undefined
+                                  ? String(targetVal)
+                                  : '',
+                            })
+                          }
+                          onChange={(e) =>
+                            handleTargetChange(stu.id, e.target.value)
+                          }
+                          onBlur={(e) =>
+                            handleTargetBlur(stu.id, e.target.value)
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              const nextEl =
+                                targetRefs.current[
+                                  Math.min(activeClass.students.length - 1, rowIdx + 1)
+                                ];
+                              nextEl?.focus();
+                              nextEl?.select();
+                            } else if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              const prevEl =
+                                targetRefs.current[Math.max(0, rowIdx - 1)];
+                              prevEl?.focus();
+                              prevEl?.select();
+                            }
+                          }}
+                          className={`w-full text-center py-1.5 px-1 rounded font-mono text-xs sm:text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 ${
+                            revDiag?.status === 'unachievable'
+                              ? 'bg-amber-100/80 border border-amber-400 text-amber-950 focus:ring-amber-600'
+                              : 'bg-white border border-indigo-200 text-indigo-950 focus:ring-indigo-600'
+                          }`}
+                        />
+                      </td>
+                    )}
+
                     <td className="px-3 py-2 text-center font-mono font-bold text-slate-900 bg-blue-50/50 border-r border-slate-200 tabular-nums">
                       <span>{formatScoreDisplay(res?.finalScore ?? null, rounding)}</span>
                       {res?.isKatrolApplied && (
@@ -743,17 +1435,36 @@ export function GradesView({
                       )}
                     </td>
 
-                    <td className="px-3 py-2 text-center text-xs font-semibold whitespace-nowrap">
-                      {res?.tuntas === null ? (
-                        <span className="text-slate-400">Belum Dinilai</span>
-                      ) : res?.tuntas ? (
-                        <span className="text-emerald-700">
-                          Tuntas ({res.predikat})
-                        </span>
-                      ) : (
-                        <span className="text-red-600">
-                          Remedial ({res?.predikat})
-                        </span>
+                    <td className="px-3 py-2 text-center text-xs font-semibold">
+                      <div className="whitespace-nowrap">
+                        {res?.tuntas === null ? (
+                          <span className="text-slate-400">Belum Dinilai</span>
+                        ) : res?.tuntas ? (
+                          <span className="text-emerald-700">
+                            Tuntas ({res.predikat})
+                          </span>
+                        ) : (
+                          <span className="text-red-600">
+                            Remedial ({res?.predikat})
+                          </span>
+                        )}
+                      </div>
+                      {reverseConfig.enabled && revDiag?.warning && (
+                        <div
+                          className={`mt-0.5 text-[10px] font-medium leading-tight ${
+                            revDiag.status === 'unachievable' ||
+                            revDiag.status === 'no_auto'
+                              ? 'text-amber-700'
+                              : 'text-indigo-700'
+                          }`}
+                          title={revDiag.warning}
+                        >
+                          {revDiag.status === 'unachievable'
+                            ? `Rentang: ${revDiag.minAchievable}–${revDiag.maxAchievable}`
+                            : revDiag.status === 'missing_manual'
+                            ? 'Lengkapi nilai manual'
+                            : 'Sisakan 1 kolom Auto'}
+                        </div>
                       )}
                     </td>
                   </tr>

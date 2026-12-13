@@ -599,7 +599,16 @@ function NilaiBaikWorkspace() {
           user={user}
           isSyncing={isSyncing}
           isLoggingIn={isLoggingIn}
+          timers={timers}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onNavigate={setActiveModule}
+          onUpdateReminders={(reminders) =>
+            updateActiveClass((prev) => ({
+              ...prev,
+              meta: { ...prev.meta, reminders },
+            }))
+          }
+          onNotify={notify}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
           onManualSync={handleManualSync}

@@ -44,6 +44,38 @@ export const NAV_MODULES: {
   { id: 'settings', label: 'Pengaturan & Database', icon: Settings },
 ];
 
+export const NAV_GROUPS: {
+  id: string;
+  label: string;
+  moduleIds: AppModuleId[];
+}[] = [
+  {
+    id: 'overview',
+    label: 'Ringkasan',
+    moduleIds: ['dashboard'],
+  },
+  {
+    id: 'master',
+    label: 'Data Kelas',
+    moduleIds: ['students', 'subjects', 'attendance'],
+  },
+  {
+    id: 'grading',
+    label: 'Penilaian & Rapor',
+    moduleIds: ['grades', 'katrol', 'erapor', 'analysis', 'reports'],
+  },
+  {
+    id: 'classroom',
+    label: 'Alat Mengajar',
+    moduleIds: ['groups', 'turns', 'timer', 'kisikisi', 'assistant'],
+  },
+  {
+    id: 'system',
+    label: 'Sistem',
+    moduleIds: ['settings'],
+  },
+];
+
 interface SidebarProps {
   activeModule: AppModuleId;
   onSelectModule: (id: AppModuleId) => void;
@@ -83,6 +115,8 @@ export function Sidebar({
     setNewClassName('');
     setShowNewClassModal(false);
   };
+
+  const moduleById = new Map(NAV_MODULES.map((m) => [m.id, m]));
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#0F172A] text-slate-100 select-none">
@@ -171,40 +205,54 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Navigation Modules */}
-      <nav aria-label="Navigasi modul" className="flex-1 overflow-y-auto px-3 py-2.5 space-y-0.5">
-        {NAV_MODULES.map((mod) => {
-          const Icon = mod.icon;
-          const isActive = activeModule === mod.id;
-          return (
-            <button
-              key={mod.id}
-              type="button"
-              onClick={() => {
-                onSelectModule(mod.id);
-                onCloseMobile();
-              }}
-              aria-current={isActive ? 'page' : undefined}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors text-left ${
-                isActive
-                  ? 'bg-blue-700 text-white shadow-sm'
-                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-              }`}
-            >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  isActive ? 'text-white' : 'text-slate-400'
-                }`}
-              />
-              <span className="truncate flex-1">{mod.label}</span>
-              {mod.id === 'timer' && activeTimerBadge && (
-                <span className="font-mono text-[11px] font-bold text-blue-200 tabular-nums shrink-0">
-                  {activeTimerBadge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* Grouped Navigation Modules */}
+      <nav aria-label="Navigasi modul" className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+        {NAV_GROUPS.map((group, groupIdx) => (
+          <div
+            key={group.id}
+            className={groupIdx > 0 ? 'pt-2.5 border-t border-slate-800/80' : ''}
+          >
+            <div className="px-3 pb-1.5 text-[11px] font-semibold text-slate-400 tracking-wide">
+              {group.label}
+            </div>
+            <div className="space-y-0.5">
+              {group.moduleIds.map((modId) => {
+                const mod = moduleById.get(modId);
+                if (!mod) return null;
+                const Icon = mod.icon;
+                const isActive = activeModule === mod.id;
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectModule(mod.id);
+                      onCloseMobile();
+                    }}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors text-left ${
+                      isActive
+                        ? 'bg-blue-700 text-white shadow-sm'
+                        : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-white' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate flex-1">{mod.label}</span>
+                    {mod.id === 'timer' && activeTimerBadge && (
+                      <span className="font-mono text-[11px] font-bold text-blue-200 tabular-nums shrink-0">
+                        {activeTimerBadge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
     </div>
   );

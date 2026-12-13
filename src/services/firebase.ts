@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
+  AssessmentColumnKey,
   AssistantChatMessage,
   ClassBundle,
   NhColumnConfig,
@@ -543,18 +544,54 @@ export async function syncClassBundleToFirestore(
       const ref = doc(db, 'users', uid, 'classes', classId, 'scores', subId);
       const cleanGrades: Record<
         string,
-        { nh: (number | null)[]; asts: number | null; asas: number | null }
+        {
+          nh: (number | null)[];
+          asts: number | null;
+          asas: number | null;
+          reverseTarget?: number | null;
+          reverseAutoCols?: AssessmentColumnKey[];
+        }
       > = {};
+      const validCols = new Set<string>([
+        'NH1',
+        'NH2',
+        'NH3',
+        'NH4',
+        'NH5',
+        'NH6',
+        'NH7',
+        'NH8',
+        'ASTS',
+        'ASAS',
+      ]);
       for (const [stuId, entry] of Object.entries(sheet.gradesByStudent ?? {})) {
         const nhPadded = [...(entry.nh ?? [])]
           .slice(0, 8)
           .map((v) => (v === undefined ? null : v));
         while (nhPadded.length < 8) nhPadded.push(null);
-        cleanGrades[stuId] = {
+        const cleanedEntry: {
+          nh: (number | null)[];
+          asts: number | null;
+          asas: number | null;
+          reverseTarget?: number | null;
+          reverseAutoCols?: AssessmentColumnKey[];
+        } = {
           nh: nhPadded,
           asts: entry.asts === undefined ? null : entry.asts,
           asas: entry.asas === undefined ? null : entry.asas,
         };
+        if (
+          entry.reverseTarget !== undefined &&
+          (entry.reverseTarget === null || Number.isFinite(entry.reverseTarget))
+        ) {
+          cleanedEntry.reverseTarget = entry.reverseTarget;
+        }
+        if (Array.isArray(entry.reverseAutoCols)) {
+          cleanedEntry.reverseAutoCols = entry.reverseAutoCols
+            .filter((c): c is AssessmentColumnKey => validCols.has(c))
+            .slice(0, 10);
+        }
+        cleanGrades[stuId] = cleanedEntry;
       }
       if (!existingScoIds.has(subId)) {
         batch.set(ref, {

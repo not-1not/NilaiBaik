@@ -112,6 +112,8 @@ export interface StudentScoreEntry {
   nh: (number | null)[]; // Always length 8
   asts: number | null;
   asas: number | null;
+  reverseTarget?: number | null;
+  reverseAutoCols?: AssessmentColumnKey[];
 }
 
 export type KatrolFinalMethod = 'to_kktp' | 'tiered' | 'proportional' | 'manual';
@@ -151,11 +153,18 @@ export interface KatrolQuickConfig {
   kktpTarget: number;
 }
 
+export interface ReverseGradingConfig {
+  enabled: boolean;
+  manualCols: AssessmentColumnKey[];
+  defaultTarget: number;
+}
+
 export interface SubjectScoreSheet {
   subjectId: string;
   gradesByStudent: Record<string, StudentScoreEntry>;
   katrolFinal: KatrolFinalConfig;
   katrolQuick: KatrolQuickConfig;
+  reverseGrading?: ReverseGradingConfig;
 }
 
 export interface ClassBundle {
