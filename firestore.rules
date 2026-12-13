@@ -105,13 +105,14 @@ service cloud.firestore {
 
     function isValidScoreSheet(data, userId, classId, subjectId) {
       return data.keys().hasAll(['subjectId', 'ownerId', 'classId', 'gradesByStudent', 'katrolFinal', 'katrolQuick', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['subjectId', 'ownerId', 'classId', 'gradesByStudent', 'katrolFinal', 'katrolQuick', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['subjectId', 'ownerId', 'classId', 'gradesByStudent', 'katrolFinal', 'katrolQuick', 'reverseGrading', 'createdAt', 'updatedAt'])
         && data.subjectId == subjectId
         && data.ownerId == userId
         && data.classId == classId
         && data.gradesByStudent is map && data.gradesByStudent.keys().size() <= 120
         && data.katrolFinal is map && data.katrolFinal.keys().size() <= 15
         && data.katrolQuick is map && data.katrolQuick.keys().size() <= 15
+        && (!data.keys().hasAny(['reverseGrading']) || (data.reverseGrading is map && data.reverseGrading.keys().size() <= 10))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -218,7 +219,7 @@ service cloud.firestore {
             && incoming().classId == existing().classId
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['gradesByStudent', 'katrolFinal', 'katrolQuick', 'updatedAt']);
+            && incoming().diff(existing()).affectedKeys().hasOnly(['gradesByStudent', 'katrolFinal', 'katrolQuick', 'reverseGrading', 'updatedAt']);
           allow delete: if isOwner(userId) && isValidId(classId) && isValidId(subjectId);
         }
       }

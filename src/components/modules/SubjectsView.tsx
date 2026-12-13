@@ -39,6 +39,15 @@ export function SubjectsView({
     }
   }, [activeClass.meta.id, activeClass.subjects, selectedSubjectId]);
 
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showModal]);
+
   const selectedSubject =
     activeClass.subjects.find((s) => s.id === selectedSubjectId) ??
     activeClass.subjects[0] ??
@@ -62,7 +71,9 @@ export function SubjectsView({
     e.preventDefault();
     const cleanName = subjName.trim();
     if (!cleanName) return;
-    const clampedKktp = Math.max(0, Math.min(100, Number(subjKktp) || 75));
+    const clampedKktp = Number.isFinite(subjKktp)
+      ? Math.max(0, Math.min(100, subjKktp))
+      : 75;
 
     if (editingSubject) {
       const next = activeClass.subjects.map((s) =>
@@ -136,19 +147,19 @@ export function SubjectsView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             Daftar Mata Pelajaran · {activeClass.meta.name}
           </h2>
-          <p className="text-xs text-slate-500">
-            Atur KKTP, urutan mata pelajaran di leger, serta kolom Nilai Harian (NH1–NH8) & Tujuan Pembelajaran (TP).
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Atur KKTP, urutan mata pelajaran di leger, serta kolom Nilai Harian (NH1–NH8) &amp; Tujuan Pembelajaran (TP).
           </p>
         </div>
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
           Tambah Mapel
@@ -156,30 +167,30 @@ export function SubjectsView({
       </div>
 
       {activeClass.subjects.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center space-y-3">
-          <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
-          <h3 className="text-base font-bold text-slate-800">
+        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 py-14 px-6 text-center space-y-3 shadow-xs">
+          <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+          <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
             Belum Ada Mata Pelajaran
           </h3>
-          <p className="text-sm text-slate-500 max-w-md mx-auto">
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             Tambahkan mata pelajaran seperti Matematika, Bahasa Indonesia, atau IPAS beserta nilai KKTP-nya.
           </p>
           <button
             type="button"
             onClick={openAddModal}
-            className="px-4 py-2 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
           >
             Tambah Mapel Pertama
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Subjects List */}
-          <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs self-start">
-            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+          <div className="lg:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs self-start">
+            <div className="px-4 py-3 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
               Urutan Mata Pelajaran ({activeClass.subjects.length})
             </div>
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {activeClass.subjects.map((subj, idx) => {
                 const isSelected = selectedSubject?.id === subj.id;
                 const activeNhCount = subj.nhColumns.filter((c) => c.enabled).length;
@@ -187,7 +198,7 @@ export function SubjectsView({
                   <div
                     key={subj.id}
                     className={`px-4 py-3 flex items-center justify-between gap-2 transition-colors ${
-                      isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                      isSelected ? 'bg-blue-50/70 dark:bg-blue-950/45' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
                     <button
@@ -195,10 +206,10 @@ export function SubjectsView({
                       onClick={() => setSelectedSubjectId(subj.id)}
                       className="flex-1 text-left min-w-0"
                     >
-                      <div className="text-sm font-semibold text-slate-900 truncate">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {idx + 1}. {subj.name}
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                         KKTP {subj.kktp} · {activeNhCount} Kolom NH aktif
                       </div>
                     </button>
@@ -208,7 +219,7 @@ export function SubjectsView({
                         onClick={() => moveSubject(idx, -1)}
                         disabled={idx === 0}
                         aria-label={`Naikkan urutan ${subj.name}`}
-                        className="p-1.5 rounded text-slate-400 hover:text-slate-700 disabled:opacity-30"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
                         title="Naikkan urutan"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
@@ -218,7 +229,7 @@ export function SubjectsView({
                         onClick={() => moveSubject(idx, 1)}
                         disabled={idx === activeClass.subjects.length - 1}
                         aria-label={`Turunkan urutan ${subj.name}`}
-                        className="p-1.5 rounded text-slate-400 hover:text-slate-700 disabled:opacity-30"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
                         title="Turunkan urutan"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
@@ -227,7 +238,7 @@ export function SubjectsView({
                         type="button"
                         onClick={() => openEditModal(subj)}
                         aria-label={`Edit ${subj.name}`}
-                        className="p-1.5 rounded text-slate-400 hover:text-blue-700"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
                         title="Edit nama & KKTP"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -236,7 +247,7 @@ export function SubjectsView({
                         type="button"
                         onClick={() => setDeleteTarget(subj)}
                         aria-label={`Hapus ${subj.name}`}
-                        className="p-1.5 rounded text-slate-400 hover:text-red-600"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
                         title="Hapus mapel"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -250,17 +261,17 @@ export function SubjectsView({
 
           {/* NH1-NH8 & TP Configuration Panel */}
           {selectedSubject && (
-            <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-              <div className="pb-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="lg:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-5 shadow-xs">
+              <div className="pb-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     Pengaturan Kolom NH1–NH8 · {selectedSubject.name}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Aktifkan kolom penilaian, ubah label (Tugas/Kuis), dan isi Tujuan Pembelajaran (TP) untuk merangkai deskripsi e-Rapor otomatis.
                   </p>
                 </div>
-                <span className="text-xs font-bold text-blue-700 tabular-nums">
+                <span className="text-xs font-bold text-blue-700 dark:text-blue-400 tabular-nums">
                   KKTP: {selectedSubject.kktp}
                 </span>
               </div>
@@ -269,10 +280,10 @@ export function SubjectsView({
                 {selectedSubject.nhColumns.map((col, idx) => (
                   <div
                     key={col.key}
-                    className={`p-3.5 rounded-lg border transition-colors ${
+                    className={`p-3.5 rounded-xl border transition-colors ${
                       col.enabled
-                        ? 'border-slate-200 bg-white'
-                        : 'border-slate-100 bg-slate-50/70 opacity-75'
+                        ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#17223B]'
+                        : 'border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 opacity-75'
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-3 mb-2">
@@ -285,9 +296,9 @@ export function SubjectsView({
                               enabled: e.target.checked,
                             })
                           }
-                          className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
                         />
-                        <span className="text-xs font-mono font-bold text-slate-700">
+                        <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200">
                           {col.key}
                         </span>
                       </label>
@@ -302,7 +313,7 @@ export function SubjectsView({
                           })
                         }
                         placeholder="Label (mis. Tugas 1 / Kuis 1)"
-                        className="flex-1 min-w-[140px] rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100"
+                        className="flex-1 min-w-[140px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 dark:disabled:bg-slate-950/60"
                       />
                     </div>
                     <input
@@ -316,7 +327,7 @@ export function SubjectsView({
                         })
                       }
                       placeholder="Isi Tujuan Pembelajaran (TP) untuk kolom ini..."
-                      className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 dark:disabled:bg-slate-950/60"
                     />
                   </div>
                 ))}
@@ -329,29 +340,33 @@ export function SubjectsView({
       {/* Add/Edit Subject Modal */}
       {showModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] no-print"
           role="dialog"
           aria-modal="true"
+          onClick={() => setShowModal(false)}
         >
-          <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-900">
+          <div
+            className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
                 {editingSubject ? 'Edit Mata Pelajaran' : 'Tambah Mata Pelajaran'}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
                 aria-label="Tutup dialog mata pelajaran"
-                className="text-slate-400 hover:text-slate-600 p-1"
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveSubject} className="space-y-4">
+            <form onSubmit={handleSaveSubject} className="p-6 space-y-4">
               <div>
                 <label
                   htmlFor="subj-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Nama Mata Pelajaran
                 </label>
@@ -362,13 +377,13 @@ export function SubjectsView({
                   value={subjName}
                   onChange={(e) => setSubjName(e.target.value)}
                   placeholder="Contoh: Matematika, IPAS, Bahasa Indonesia"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>
                 <label
                   htmlFor="subj-kktp"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                 >
                   KKTP (Kriteria Ketercapaian Tujuan Pembelajaran)
                 </label>
@@ -379,21 +394,26 @@ export function SubjectsView({
                   max={100}
                   required
                   value={subjKktp}
-                  onChange={(e) => setSubjKktp(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setSubjKktp(
+                      Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : 0
+                    );
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800"
+                  className="px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
                 >
                   Simpan
                 </button>

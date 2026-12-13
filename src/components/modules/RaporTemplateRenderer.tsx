@@ -23,8 +23,8 @@ function MetadataHeaderGrid({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-[1.35fr_1fr] gap-x-6 gap-y-1 text-[12px] leading-snug text-slate-900">
       <div className="space-y-0.5">
-        {left.map((item) => (
-          <div key={item.label} className="grid grid-cols-[105px_12px_1fr] items-start">
+        {left.map((item, idx) => (
+          <div key={`${idx}-${item.label}`} className="grid grid-cols-[105px_12px_1fr] items-start">
             <span className="text-slate-900">{item.label}</span>
             <span className="text-center">:</span>
             <span className="font-normal text-slate-900 break-words">
@@ -34,8 +34,8 @@ function MetadataHeaderGrid({
         ))}
       </div>
       <div className="space-y-0.5">
-        {right.map((item) => (
-          <div key={item.label} className="grid grid-cols-[100px_12px_1fr] items-start">
+        {right.map((item, idx) => (
+          <div key={`${idx}-${item.label}`} className="grid grid-cols-[100px_12px_1fr] items-start">
             <span className="text-slate-900">{item.label}</span>
             <span className="text-center">:</span>
             <span className="font-normal text-slate-900 break-words">

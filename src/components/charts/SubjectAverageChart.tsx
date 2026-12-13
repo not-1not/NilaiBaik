@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { ThemeMode } from '../../hooks/useTheme';
 import type { ClassBundle } from '../../types/nilai';
 import { computeSubjectResultsForClass } from '../../utils/calculations';
 
@@ -58,39 +59,39 @@ function SubjectChartTooltip({ active, payload }: CustomTooltipProps) {
   if (!point) return null;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg shadow-md px-3.5 py-2.5 text-xs space-y-1">
-      <div className="font-bold text-slate-900">{point.name}</div>
+    <div className="bg-white dark:bg-[#111A2E] border border-slate-200/90 dark:border-slate-700 rounded-xl shadow-lg px-3.5 py-2.5 text-xs space-y-1">
+      <div className="font-bold text-slate-900 dark:text-slate-100">{point.name}</div>
       <div className="flex items-center justify-between gap-4 tabular-nums">
-        <span className="text-slate-500">Rata-rata Kelas</span>
+        <span className="text-slate-500 dark:text-slate-400">Rata-rata Kelas</span>
         <span
           className={`font-mono font-bold ${
             !point.hasData
-              ? 'text-slate-400'
+              ? 'text-slate-400 dark:text-slate-500'
               : point.avg >= point.kktp
-              ? 'text-blue-700'
-              : 'text-amber-700'
+              ? 'text-blue-700 dark:text-blue-400'
+              : 'text-amber-700 dark:text-amber-300'
           }`}
         >
           {point.hasData ? point.avg.toFixed(1) : 'Belum ada nilai'}
         </span>
       </div>
       <div className="flex items-center justify-between gap-4 tabular-nums">
-        <span className="text-slate-500">Ambang KKTP</span>
-        <span className="font-mono font-semibold text-slate-800">{point.kktp}</span>
+        <span className="text-slate-500 dark:text-slate-400">Ambang KKTP</span>
+        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{point.kktp}</span>
       </div>
       {point.hasData && (
         <>
           <div className="flex items-center justify-between gap-4 tabular-nums">
-            <span className="text-slate-500">Rentang Nilai</span>
-            <span className="font-mono text-slate-700">
+            <span className="text-slate-500 dark:text-slate-400">Rentang Nilai</span>
+            <span className="font-mono text-slate-700 dark:text-slate-300">
               {point.minScore ?? '–'} – {point.maxScore ?? '–'}
             </span>
           </div>
-          <div className="pt-1 border-t border-slate-100 flex items-center justify-between gap-3 tabular-nums">
-            <span className="text-emerald-700 font-semibold">
+          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 tabular-nums">
+            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
               {point.tuntasCount} Tuntas
             </span>
-            <span className="text-amber-700 font-semibold">
+            <span className="text-amber-700 dark:text-amber-300 font-semibold">
               {point.remedialCount} Remedial
             </span>
           </div>
@@ -103,12 +104,15 @@ function SubjectChartTooltip({ active, payload }: CustomTooltipProps) {
 interface SubjectAverageChartProps {
   activeClass: ClassBundle;
   height?: number;
+  theme?: ThemeMode;
 }
 
 export function SubjectAverageChart({
   activeClass,
-  height = 270,
+  height = 250,
+  theme = 'light',
 }: SubjectAverageChartProps) {
+  const isDark = theme === 'dark';
   const data = useMemo<SubjectChartPoint[]>(() => {
     const { students, subjects, scores, meta } = activeClass;
     return subjects.map((subj) => {
@@ -150,7 +154,7 @@ export function SubjectAverageChart({
 
   if (data.length === 0) {
     return (
-      <div className="py-10 text-center text-xs text-slate-500">
+      <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
         Belum ada mata pelajaran untuk ditampilkan pada grafik.
       </div>
     );
@@ -165,33 +169,45 @@ export function SubjectAverageChart({
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart
           data={data}
-          margin={{ top: 12, right: 16, left: -12, bottom: 8 }}
+          margin={{ top: 12, right: 12, left: -16, bottom: 6 }}
         >
-          <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+          <CartesianGrid
+            strokeDasharray="3 3"
+            stroke={isDark ? '#1E293B' : '#E2E8F0'}
+            vertical={false}
+          />
           <XAxis
             dataKey="shortName"
-            tick={{ fontSize: 11, fill: '#475569' }}
-            axisLine={{ stroke: '#CBD5E1' }}
+            tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#475569' }}
+            axisLine={{ stroke: isDark ? '#1E293B' : '#E2E8F0' }}
             tickLine={false}
             interval={0}
           />
           <YAxis
             domain={[0, 100]}
             ticks={[0, 25, 50, 75, 100]}
-            tick={{ fontSize: 11, fill: '#64748B' }}
+            tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }}
             axisLine={false}
             tickLine={false}
           />
-          <Tooltip content={<SubjectChartTooltip />} />
+          <Tooltip
+            content={<SubjectChartTooltip />}
+            cursor={{ fill: isDark ? 'rgba(30, 58, 138, 0.25)' : 'rgba(239, 246, 255, 0.5)' }}
+          />
           <Legend
-            wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }}
+            wrapperStyle={{
+              fontSize: '12px',
+              paddingTop: '8px',
+              color: isDark ? '#CBD5E1' : '#475569',
+            }}
           />
           <Bar
             dataKey="avg"
             name="Rata-rata Kelas"
-            fill="#1D4ED8"
-            radius={[6, 6, 0, 0]}
-            maxBarSize={46}
+            fill="#2563EB"
+            radius={[10, 10, 10, 10]}
+            maxBarSize={38}
+            background={{ fill: isDark ? '#172554' : '#EFF6FF', radius: 10 }}
             isAnimationActive={false}
           >
             {data.map((entry) => (
@@ -199,9 +215,11 @@ export function SubjectAverageChart({
                 key={entry.id}
                 fill={
                   !entry.hasData
-                    ? '#CBD5E1'
+                    ? isDark
+                      ? '#334155'
+                      : '#CBD5E1'
                     : entry.avg >= entry.kktp
-                    ? '#1D4ED8'
+                    ? '#2563EB'
                     : '#D97706'
                 }
               />
@@ -211,10 +229,10 @@ export function SubjectAverageChart({
             type="monotone"
             dataKey="kktp"
             name="Batas KKTP"
-            stroke="#0F172A"
+            stroke={isDark ? '#CBD5E1' : '#0F172A'}
             strokeWidth={2}
             strokeDasharray="4 4"
-            dot={{ r: 3.5, fill: '#0F172A' }}
+            dot={{ r: 3.5, fill: isDark ? '#CBD5E1' : '#0F172A' }}
             activeDot={{ r: 5 }}
             isAnimationActive={false}
           />

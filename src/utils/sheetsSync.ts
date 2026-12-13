@@ -591,9 +591,12 @@ export function parseGoogleSheetsToClassBundle(
             updated.name !== existing.name ||
             updated.gender !== existing.gender ||
             updated.homeroomNote !== existing.homeroomNote ||
-            updated.p5Dimensions.join(',') !== existing.p5Dimensions.join(',') ||
-            updated.positiveTags.join(',') !== existing.positiveTags.join(',') ||
-            updated.improvementTags.join(',') !== existing.improvementTags.join(',');
+            (updated.p5Dimensions ?? []).join(',') !==
+              (existing.p5Dimensions ?? []).join(',') ||
+            (updated.positiveTags ?? []).join(',') !==
+              (existing.positiveTags ?? []).join(',') ||
+            (updated.improvementTags ?? []).join(',') !==
+              (existing.improvementTags ?? []).join(',');
           if (changed) studentsUpdated++;
           parsedStudents.push(updated);
         } else {
@@ -652,6 +655,12 @@ export function parseGoogleSheetsToClassBundle(
           nh: [...entry.nh],
           asts: entry.asts,
           asas: entry.asas,
+          ...(entry.reverseTarget !== undefined
+            ? { reverseTarget: entry.reverseTarget }
+            : {}),
+          ...(Array.isArray(entry.reverseAutoCols)
+            ? { reverseAutoCols: [...entry.reverseAutoCols] }
+            : {}),
         };
       }
     }
@@ -822,6 +831,12 @@ export function parseGoogleSheetsToClassBundle(
         nh: [...prevEntry.nh],
         asts: prevEntry.asts,
         asas: prevEntry.asas,
+        ...(prevEntry.reverseTarget !== undefined
+          ? { reverseTarget: prevEntry.reverseTarget }
+          : {}),
+        ...(Array.isArray(prevEntry.reverseAutoCols)
+          ? { reverseAutoCols: [...prevEntry.reverseAutoCols] }
+          : {}),
       };
 
       for (let i = 0; i < 8; i++) {

@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  CheckCircle2,
   Cloud,
   CloudUpload,
   CopyPlus,
@@ -12,12 +13,16 @@ import {
   FileSpreadsheet,
   HardDrive,
   ImagePlus,
+  Moon,
+  Palette,
   RefreshCw,
   RotateCcw,
   Save,
+  Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
+import type { ThemeMode } from '../../hooks/useTheme';
 import { getWorkspaceAccessToken } from '../../services/firebase';
 import {
   backupJsonToGoogleDrive,
@@ -53,6 +58,8 @@ interface SettingsViewProps {
   raporTemplates: RaporTemplateStore;
   user: User | null;
   isSyncing: boolean;
+  theme: ThemeMode;
+  onSetTheme: (theme: ThemeMode) => void;
   onUpdateClassMeta: (meta: ClassMetadata) => void;
   onApplyClassBundle: (bundle: ClassBundle) => void;
   onRestoreBackup: (payload: WorkspaceBackupPayload) => void;
@@ -96,6 +103,8 @@ export function SettingsView({
   raporTemplates,
   user,
   isSyncing,
+  theme,
+  onSetTheme,
   onUpdateClassMeta,
   onApplyClassBundle,
   onRestoreBackup,
@@ -546,18 +555,104 @@ export function SettingsView({
 
   return (
     <div className="space-y-6">
-      {/* 1. Cloud Account & Database Sync Settings */}
-      <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100">
+      {/* 0. Appearance & Theme Selection */}
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <Palette className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Tampilan &amp; Tema Aplikasi
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Pilih tema terang (bawaan) atau tema gelap yang dirancang nyaman di mata untuk bekerja lebih lama. Lembar cetak rapor A4 tetap putih standar kertas resmi.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            Aktif: {theme === 'dark' ? 'Tema Gelap' : 'Tema Terang'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              onSetTheme('light');
+              onNotify('info', 'Tema Terang diaktifkan.');
+            }}
+            aria-pressed={theme === 'light'}
+            className={`text-left rounded-2xl border p-4 transition-all flex items-start gap-3.5 ${
+              theme === 'light'
+                ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 ring-2 ring-blue-600/20'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 hover:border-slate-300 dark:hover:border-slate-700'
+            }`}
+          >
+            <div className="w-11 h-11 rounded-xl bg-amber-100/90 text-amber-700 flex items-center justify-center shrink-0">
+              <Sun className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Tema Terang (Bawaan)
+                </span>
+                {theme === 'light' && (
+                  <CheckCircle2 className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
+                )}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                Latar cerah bersih dengan kontras tinggi, ideal untuk ruang kelas terang atau proyektor.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onSetTheme('dark');
+              onNotify('info', 'Tema Gelap diaktifkan.');
+            }}
+            aria-pressed={theme === 'dark'}
+            className={`text-left rounded-2xl border p-4 transition-all flex items-start gap-3.5 ${
+              theme === 'dark'
+                ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-500/25'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 hover:border-slate-300 dark:hover:border-slate-700'
+            }`}
+          >
+            <div className="w-11 h-11 rounded-xl bg-slate-800 text-blue-300 flex items-center justify-center shrink-0">
+              <Moon className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Tema Gelap (Nyaman di Mata)
+                </span>
+                {theme === 'dark' && (
+                  <CheckCircle2 className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
+                )}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                Permukaan navy slate lembut dan teks kontras seimbang untuk mengurangi silau mata saat koreksi malam hari.
+              </p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      {/* 1. Cloud Account & Database Sync Settings */}
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
               <Database className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Akun Google Terdaftar & Sinkronisasi Cloud
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {user
                   ? `Akun aktif: ${user.email || user.displayName}. Data kelas disinkronkan ke Cloud SQL, Firestore, dan Google Drive.`
                   : 'Masuk dengan akun Google untuk menyinkronkan seluruh kelas ke database cloud serta membuat backup Google Sheets di Drive.'}
@@ -572,7 +667,7 @@ export function SettingsView({
                   type="button"
                   disabled={isSyncing}
                   onClick={onPullFromCloudSQL}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   Muat Ulang dari Database
@@ -581,7 +676,7 @@ export function SettingsView({
                   type="button"
                   disabled={isSyncing}
                   onClick={onManualSyncAll}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
                   <Cloud className="w-3.5 h-3.5" />
                   {isSyncing ? 'Menyinkronkan...' : `Sinkronkan Semua (${allClasses.length} Kelas)`}
@@ -591,7 +686,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={onRequestGoogleSignIn}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 <Cloud className="w-4 h-4" />
                 Masuk dengan Akun Google
@@ -601,21 +696,21 @@ export function SettingsView({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
-            <div className="text-slate-500 font-medium">Penyimpanan Perangkat</div>
-            <div className="font-bold text-slate-900 mt-1">
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+            <div className="text-slate-500 dark:text-slate-400 font-medium">Penyimpanan Perangkat</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100 mt-1">
               IndexedDB Lokal · Aktif ({allClasses.length} rombel)
             </div>
           </div>
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
-            <div className="text-slate-500 font-medium">Database Cloud Relasional</div>
-            <div className="font-bold text-slate-900 mt-1">
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+            <div className="text-slate-500 dark:text-slate-400 font-medium">Database Cloud Relasional</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100 mt-1">
               {user ? 'Cloud SQL PostgreSQL · Siap Sinkron' : 'Menunggu Login Google'}
             </div>
           </div>
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
-            <div className="text-slate-500 font-medium">Email Drive & Sheets</div>
-            <div className="font-bold text-slate-900 mt-1 truncate">
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+            <div className="text-slate-500 dark:text-slate-400 font-medium">Email Drive & Sheets</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
               {user ? user.email || user.displayName : 'Belum terhubung'}
             </div>
           </div>
@@ -623,27 +718,27 @@ export function SettingsView({
       </section>
 
       {/* 2. Backup & CRUD Google Sheets (1 File Lengkap per Kelas, 1 Tab per Mapel) */}
-      <section className="bg-white rounded-xl border border-emerald-200 p-6 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-4 border-b border-slate-100">
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Backup &amp; Edit CRUD via Google Sheets (Google Drive)
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed max-w-2xl">
-                Mencadangkan seluruh database <strong>{activeClass.meta.name}</strong> dalam{' '}
-                <strong>1 file Google Sheets</strong> ke akun Drive terdaftar (
-                <span className="font-semibold text-slate-800">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed max-w-2xl">
+                Mencadangkan seluruh database <strong className="text-slate-900 dark:text-slate-100">{activeClass.meta.name}</strong> dalam{' '}
+                <strong className="text-slate-900 dark:text-slate-100">1 file Google Sheets</strong> ke akun Drive terdaftar (
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
                   {user?.email || 'login Google saat membuat backup'}
                 </span>
-                ) berisi sheet <strong>Identitas Sekolah</strong>,{' '}
-                <strong>Identitas Siswa</strong>, <strong>Leger &amp; Peringkat</strong>, serta{' '}
-                <strong>{activeClass.subjects.length} sheet nilai terpisah per mata pelajaran</strong>.
+                ) berisi sheet <strong className="text-slate-900 dark:text-slate-100">Identitas Sekolah</strong>,{' '}
+                <strong className="text-slate-900 dark:text-slate-100">Identitas Siswa</strong>, <strong className="text-slate-900 dark:text-slate-100">Leger &amp; Peringkat</strong>, serta{' '}
+                <strong className="text-slate-900 dark:text-slate-100">{activeClass.subjects.length} sheet nilai terpisah per mata pelajaran</strong>.
                 Input dan edit data langsung di Google Sheets, lalu klik{' '}
-                <strong>Tarik Edit dari Sheets</strong> untuk memperbarui aplikasi.
+                <strong className="text-slate-900 dark:text-slate-100">Tarik Edit dari Sheets</strong> untuk memperbarui aplikasi.
               </p>
             </div>
           </div>
@@ -653,7 +748,7 @@ export function SettingsView({
               type="button"
               disabled={isSheetBusy}
               onClick={handleListDriveSheets}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-4 h-4 ${isSheetBusy ? 'animate-spin' : ''}`} />
               Muat Daftar Sheets
@@ -662,7 +757,7 @@ export function SettingsView({
               type="button"
               disabled={isSheetBusy}
               onClick={() => setShowCreateSheetConfirm(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4" />
               Backup Google Sheets
@@ -672,12 +767,12 @@ export function SettingsView({
 
         {/* Newly created/updated sheet quick bar */}
         {recentSheet && (
-          <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
             <div className="min-w-0">
-              <span className="font-semibold text-emerald-950 block truncate">
+              <span className="font-semibold text-emerald-950 dark:text-emerald-200 block truncate">
                 File aktif: {recentSheet.title}
               </span>
-              <span className="text-xs text-emerald-800">
+              <span className="text-xs text-emerald-800 dark:text-emerald-300">
                 Edit nilai/siswa/sekolah di Google Sheets lalu tarik perubahan ke aplikasi.
               </span>
             </div>
@@ -686,7 +781,7 @@ export function SettingsView({
                 href={recentSheet.spreadsheetUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold hover:bg-emerald-100/60"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 whitespace-nowrap shrink-0"
               >
                 Buka Sheets <ExternalLink className="w-3.5 h-3.5" />
               </a>
@@ -696,7 +791,7 @@ export function SettingsView({
                 onClick={() =>
                   handlePreviewPullFromSheet(recentSheet.spreadsheetId, recentSheet.title)
                 }
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <ArrowDownToLine className="w-3.5 h-3.5" />
                 Tarik Edit dari Sheets
@@ -710,7 +805,7 @@ export function SettingsView({
                     name: recentSheet.title,
                   })
                 }
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <ArrowUpFromLine className="w-3.5 h-3.5" />
                 Update ke Sheets
@@ -721,26 +816,26 @@ export function SettingsView({
 
         {/* Drive Google Sheets list */}
         {hasLoadedSheetsList && driveSheets.length === 0 ? (
-          <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-5 text-center text-xs text-slate-500">
+          <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200 dark:border-slate-800 px-4 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
             Belum ada file Google Sheets NILAIBAIK di Drive. Klik{' '}
             <strong>Backup Google Sheets</strong> untuk membuat file database kelas pertama Anda.
           </div>
         ) : (
           driveSheets.length > 0 && (
-            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-72 overflow-y-auto">
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
               {driveSheets.map((sheet) => (
                 <div
                   key={sheet.id}
-                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-slate-50/70"
+                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span className="font-bold text-slate-900 truncate">
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
                         {sheet.name}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 pl-6">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 pl-6">
                       {sheet.modifiedTime
                         ? `Diubah: ${new Date(sheet.modifiedTime).toLocaleString('id-ID')}`
                         : 'Google Sheets Drive'}
@@ -753,7 +848,7 @@ export function SettingsView({
                         href={sheet.webViewLink}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
                       >
                         Buka <ExternalLink className="w-3 h-3" />
                       </a>
@@ -762,7 +857,7 @@ export function SettingsView({
                       type="button"
                       disabled={isSheetBusy}
                       onClick={() => handlePreviewPullFromSheet(sheet.id, sheet.name)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-700 text-white font-semibold hover:bg-blue-800 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-700 dark:bg-blue-600 text-white font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       <ArrowDownToLine className="w-3 h-3" />
                       Tarik Edit
@@ -773,7 +868,7 @@ export function SettingsView({
                       onClick={() =>
                         setPendingSheetUpdate({ id: sheet.id, name: sheet.name })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold hover:bg-emerald-100 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       <ArrowUpFromLine className="w-3 h-3" />
                       Update Sheets
@@ -783,7 +878,7 @@ export function SettingsView({
                       disabled={isSheetBusy}
                       onClick={() => setPendingSheetDelete(sheet)}
                       aria-label={`Hapus Google Sheets ${sheet.name}`}
-                      className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50"
                       title="Hapus dari Drive"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -799,14 +894,14 @@ export function SettingsView({
       <form onSubmit={handleSave} className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* School Identity */}
-          <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+          <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-100 dark:border-slate-800">
               Identitas Sekolah
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
-                <label htmlFor="school-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="school-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Nama Sekolah
                 </label>
                 <input
@@ -823,12 +918,12 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="school-npsn" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="school-npsn" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   NPSN
                 </label>
                 <input
@@ -841,12 +936,12 @@ export function SettingsView({
                       schoolIdentity: { ...form.schoolIdentity, npsn: e.target.value },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="school-year" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="school-year" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Tahun Pelajaran
                 </label>
                 <input
@@ -862,12 +957,12 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label htmlFor="school-address" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="school-address" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Alamat Sekolah
                 </label>
                 <input
@@ -883,12 +978,12 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="school-semester" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="school-semester" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Semester
                 </label>
                 <select
@@ -903,7 +998,7 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="1">Semester 1 (Ganjil)</option>
                   <option value="2">Semester 2 (Genap)</option>
@@ -911,7 +1006,7 @@ export function SettingsView({
               </div>
 
               <div>
-                <label htmlFor="principal-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="principal-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Nama Kepala Sekolah
                 </label>
                 <input
@@ -927,12 +1022,12 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label htmlFor="principal-nip" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="principal-nip" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   NIP Kepala Sekolah
                 </label>
                 <input
@@ -948,16 +1043,16 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
-              <div className="sm:col-span-2 pt-2 border-t border-slate-100">
-                <span className="block text-xs font-semibold text-slate-700 mb-2">
+              <div className="sm:col-span-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                   Logo Sekolah (Rapor &amp; Slip ASTS)
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="w-14 h-14 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                  <div className="w-14 h-14 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900 flex items-center justify-center overflow-hidden shrink-0">
                     {form.schoolIdentity.schoolLogoDataUrl ? (
                       <img
                         src={form.schoolIdentity.schoolLogoDataUrl}
@@ -979,16 +1074,16 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => logoInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
                     >
-                      <ImagePlus className="w-3.5 h-3.5 text-blue-700" />
+                      <ImagePlus className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
                       {form.schoolIdentity.schoolLogoDataUrl ? 'Ganti Logo' : 'Unggah Logo'}
                     </button>
                     {form.schoolIdentity.schoolLogoDataUrl && (
                       <button
                         type="button"
                         onClick={handleRemoveLogo}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/50 whitespace-nowrap shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Hapus Logo
@@ -1002,13 +1097,13 @@ export function SettingsView({
 
           {/* Class Identity & Weights */}
           <div className="space-y-6">
-            <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-              <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+            <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-100 dark:border-slate-800">
                 Identitas Kelas & Pendidik
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="class-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="class-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nama Rombel / Kelas
                   </label>
                   <input
@@ -1017,11 +1112,11 @@ export function SettingsView({
                     required
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label htmlFor="class-phase" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="class-phase" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Fase Kurikulum Merdeka
                   </label>
                   <select
@@ -1030,7 +1125,7 @@ export function SettingsView({
                     onChange={(e) =>
                       setForm({ ...form, phase: e.target.value as ClassMetadata['phase'] })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="Fase A">Fase A (Kelas 1–2)</option>
                     <option value="Fase B">Fase B (Kelas 3–4)</option>
@@ -1038,7 +1133,7 @@ export function SettingsView({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="teacher-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="teacher-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nama Wali Kelas
                   </label>
                   <input
@@ -1054,11 +1149,11 @@ export function SettingsView({
                         },
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label htmlFor="teacher-nip" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="teacher-nip" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     NIP Wali Kelas
                   </label>
                   <input
@@ -1074,21 +1169,21 @@ export function SettingsView({
                         },
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
             </section>
 
             {/* Grading Config */}
-            <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h2 className="text-base font-bold text-slate-900">
+            <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Bobot Penilaian & Pembulatan
                 </h2>
                 <span
                   className={`text-xs font-bold tabular-nums ${
-                    isWeightValid ? 'text-emerald-700' : 'text-red-600'
+                    isWeightValid ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                   }`}
                 >
                   Total: {totalWeight}%
@@ -1097,7 +1192,7 @@ export function SettingsView({
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label htmlFor="weight-nh" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="weight-nh" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Bobot NH (%)
                   </label>
                   <input
@@ -1106,20 +1201,23 @@ export function SettingsView({
                     min={0}
                     max={100}
                     value={form.gradingConfig.weightNH}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value || '0', 10);
                       setForm({
                         ...form,
                         gradingConfig: {
                           ...form.gradingConfig,
-                          weightNH: parseInt(e.target.value || '0', 10),
+                          weightNH: Number.isFinite(parsed)
+                            ? Math.max(0, Math.min(100, parsed))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label htmlFor="weight-asts" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="weight-asts" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Bobot ASTS (%)
                   </label>
                   <input
@@ -1128,20 +1226,23 @@ export function SettingsView({
                     min={0}
                     max={100}
                     value={form.gradingConfig.weightASTS}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value || '0', 10);
                       setForm({
                         ...form,
                         gradingConfig: {
                           ...form.gradingConfig,
-                          weightASTS: parseInt(e.target.value || '0', 10),
+                          weightASTS: Number.isFinite(parsed)
+                            ? Math.max(0, Math.min(100, parsed))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label htmlFor="weight-asas" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="weight-asas" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Bobot ASAS (%)
                   </label>
                   <input
@@ -1150,22 +1251,25 @@ export function SettingsView({
                     min={0}
                     max={100}
                     value={form.gradingConfig.weightASAS}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value || '0', 10);
                       setForm({
                         ...form,
                         gradingConfig: {
                           ...form.gradingConfig,
-                          weightASAS: parseInt(e.target.value || '0', 10),
+                          weightASAS: Number.isFinite(parsed)
+                            ? Math.max(0, Math.min(100, parsed))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="rounding-mode" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="rounding-mode" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Mode Pembulatan Nilai Akhir
                 </label>
                 <select
@@ -1180,7 +1284,7 @@ export function SettingsView({
                       },
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   <option value="integer">Bilangan Bulat (Standar e-Rapor, contoh: 84)</option>
                   <option value="decimal2">2 Angka Desimal (contoh: 84.25)</option>
@@ -1194,7 +1298,7 @@ export function SettingsView({
           <button
             type="submit"
             disabled={!isWeightValid}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Save className="w-4 h-4" />
             Simpan Identitas & Bobot Nilai
@@ -1204,21 +1308,21 @@ export function SettingsView({
 
       {/* Local & Google Drive Backup */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
-            <HardDrive className="w-5 h-5 text-slate-700" />
-            <h2 className="text-base font-bold text-slate-900">
+            <HardDrive className="w-5 h-5 text-slate-700 dark:text-slate-300" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Cadangan & Pemulihan Lokal (.json)
             </h2>
           </div>
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Seluruh data otomatis tersimpan di perangkat ini (IndexedDB). Unduh file JSON sebagai arsip sekolah atau pulihkan data di perangkat lain.
           </p>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={handleDownloadJson}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs sm:text-sm font-semibold hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4" />
               Unduh Backup JSON
@@ -1234,7 +1338,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 whitespace-nowrap shrink-0"
             >
               <Upload className="w-4 h-4" />
               Pulihkan dari JSON
@@ -1242,14 +1346,14 @@ export function SettingsView({
           </div>
         </section>
 
-        <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
-            <CloudUpload className="w-5 h-5 text-blue-700" />
-            <h2 className="text-base font-bold text-slate-900">
+            <CloudUpload className="w-5 h-5 text-blue-700 dark:text-blue-400" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Cadangan Google Drive
             </h2>
           </div>
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Simpan salinan file backup NILAIBAIK langsung ke Google Drive Anda agar aman meskipun berganti perangkat atau browser.
           </p>
           <div className="flex flex-wrap gap-3">
@@ -1257,7 +1361,7 @@ export function SettingsView({
               type="button"
               disabled={isDriveBusy}
               onClick={() => setShowDriveBackupConfirm(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <CloudUpload className="w-4 h-4" />
               Cadangkan ke Google Drive
@@ -1266,25 +1370,25 @@ export function SettingsView({
               type="button"
               disabled={isDriveBusy}
               onClick={handleFetchDriveBackups}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               Lihat File di Drive
             </button>
           </div>
 
           {driveFiles.length > 0 && (
-            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-44 overflow-y-auto">
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-44 overflow-y-auto">
               {driveFiles.map((f) => (
                 <div
                   key={f.id}
                   className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <div className="font-semibold text-slate-800 truncate">
+                    <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                       {f.name}
                     </div>
                     {f.modifiedTime && (
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-slate-400 dark:text-slate-500">
                         {new Date(f.modifiedTime).toLocaleString('id-ID')}
                       </div>
                     )}
@@ -1296,7 +1400,7 @@ export function SettingsView({
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={`Buka ${f.name} di Drive`}
-                        className="text-slate-500 hover:text-slate-800"
+                        className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
@@ -1304,7 +1408,7 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => setPendingDriveRestore(f)}
-                      className="px-2.5 py-1 rounded bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100"
+                      className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 whitespace-nowrap shrink-0"
                     >
                       Pulihkan
                     </button>
@@ -1312,7 +1416,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => setPendingDriveDelete(f)}
                       aria-label={`Hapus ${f.name} dari Drive`}
-                      className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1338,12 +1442,12 @@ export function SettingsView({
       />
 
       {/* Active Class Lifecycle: Clone, Clear, Delete */}
-      <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Pengelolaan &amp; Kenaikan Rombel ({activeClass.meta.name})
           </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
             Salin struktur siswa &amp; mapel ke semester atau tingkat kelas baru, kosongkan rombel, atau hapus rombel ini.
           </p>
         </div>
@@ -1351,7 +1455,7 @@ export function SettingsView({
           <button
             type="button"
             onClick={onRequestCloneClass}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-xs sm:text-sm font-semibold hover:bg-blue-100 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs sm:text-sm font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/50 whitespace-nowrap shrink-0"
           >
             <CopyPlus className="w-4 h-4" />
             Naik Kelas / Salin Rombel
@@ -1359,7 +1463,7 @@ export function SettingsView({
           <button
             type="button"
             onClick={onRequestClearClass}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-red-300 bg-white text-red-700 text-xs sm:text-sm font-semibold hover:bg-red-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-red-300 dark:border-red-800/80 bg-white dark:bg-slate-900 text-red-700 dark:text-red-400 text-xs sm:text-sm font-semibold hover:bg-red-50 dark:hover:bg-red-950/50 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
             Kosongkan Kelas
@@ -1368,7 +1472,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onRequestDeleteClass}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-700 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-700 whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-4 h-4" />
               Hapus Kelas

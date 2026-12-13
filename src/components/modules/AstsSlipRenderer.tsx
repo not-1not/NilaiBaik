@@ -108,14 +108,14 @@ export function AstsSlipRenderer({
       }`}
     >
       {/* Quick Copy Bar (Hidden on print) */}
-      <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 no-print">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 no-print">
         <span className="text-xs font-semibold text-slate-600">
           Pratinjau Slip Tengah Semester · {student.name}
         </span>
         <button
           type="button"
           onClick={handleCopyWhatsappSummary}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 whitespace-nowrap shrink-0"
         >
           {copiedWa ? (
             <>

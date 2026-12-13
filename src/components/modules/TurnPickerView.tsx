@@ -44,7 +44,7 @@ export function TurnPickerView({
   const [shufflePreviewName, setShufflePreviewName] = useState<string>('');
 
   // Timer Giliran Tampil manual minutes & timer-only fullscreen state
-  const [manualMinutes, setManualMinutes] = useState<number>(2);
+  const [manualMinutesInput, setManualMinutesInput] = useState<string>('2');
   const [timerFullscreenOpen, setTimerFullscreenOpen] = useState(false);
 
   const enteredNativeFsRef = useRef(false);
@@ -165,8 +165,9 @@ export function TurnPickerView({
 
   const handleApplyManualMinutes = (e: React.FormEvent) => {
     e.preventDefault();
-    const safeMin = Math.max(1, Math.min(180, Math.round(manualMinutes || 1)));
-    setManualMinutes(safeMin);
+    const parsed = parseInt(manualMinutesInput, 10);
+    const safeMin = Number.isFinite(parsed) ? Math.max(1, Math.min(180, parsed)) : 1;
+    setManualMinutesInput(String(safeMin));
     timers.setCountdownLabel(`Giliran Presentasi (${safeMin} Menit)`);
     timers.setCountdownPresetMinutes(safeMin, 0);
     onNotify('info', `Timer giliran diatur ke ${safeMin} menit.`);
@@ -197,13 +198,13 @@ export function TurnPickerView({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       {/* Main Turn Shuffler */}
-      <section className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
+      <section className="lg:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Pengundi Giliran Presentasi &amp; Tanya Jawab
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Undi urutan tampil siswa secara adil atau pilih langsung dari antrean kelas.
             </p>
           </div>
@@ -212,17 +213,17 @@ export function TurnPickerView({
               type="button"
               onClick={() => void openTurnFullscreen()}
               disabled={turnQueue.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0"
               title="Tampilkan pengundian giliran dalam mode layar penuh"
             >
-              <Maximize2 className="w-4 h-4 text-blue-700" />
+              <Maximize2 className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Layar Penuh
             </button>
             <button
               type="button"
               onClick={() => shuffleTurnOrder(true)}
               disabled={activeClass.students.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <Shuffle className="w-4 h-4" />
               Acak Giliran
@@ -232,22 +233,22 @@ export function TurnPickerView({
 
         {turnQueue.length === 0 ? (
           <div className="py-12 text-center space-y-2">
-            <Users className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="text-sm font-semibold text-slate-700">
+            <Users className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
               Belum ada siswa di kelas ini.
             </p>
           </div>
         ) : (
           <div className="space-y-5">
             {/* Active Presenter Card */}
-            <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-3">
-              <div className="text-xs font-semibold text-blue-800 tabular-nums">
+            <div className="p-6 rounded-2xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 text-center space-y-3">
+              <div className="text-xs font-semibold text-blue-800 dark:text-blue-400 tabular-nums">
                 Giliran Saat Ini · Urutan {currentTurnIndex + 1} dari {turnQueue.length}
               </div>
-              <div className="text-2xl sm:text-3xl font-bold text-slate-900">
+              <div className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {currentStudent?.name}
               </div>
-              <div className="text-xs text-slate-500 tabular-nums">
+              <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 NIS {currentStudent?.nis || '-'} ·{' '}
                 {currentStudent?.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
               </div>
@@ -255,7 +256,7 @@ export function TurnPickerView({
                 <button
                   type="button"
                   onClick={handleNextStudent}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
                 >
                   Siswa Berikutnya
                   <ArrowRight className="w-4 h-4" />
@@ -263,7 +264,7 @@ export function TurnPickerView({
                 <button
                   type="button"
                   onClick={() => setCurrentTurnIndex(0)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Ulang Urutan
@@ -271,7 +272,7 @@ export function TurnPickerView({
                 <button
                   type="button"
                   onClick={() => setTurnOverlayMode('popup')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-800 hover:bg-blue-100 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/50 text-xs font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/80 whitespace-nowrap shrink-0"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                   Pop-up Layar Besar
@@ -281,10 +282,10 @@ export function TurnPickerView({
 
             {/* Turn Queue List */}
             <div>
-              <div className="text-xs font-semibold text-slate-600 mb-2">
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
                 Daftar Urutan Giliran (klik nama untuk memilih langsung)
               </div>
-              <ol className="divide-y divide-slate-100 max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+              <ol className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-80 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl">
                 {turnQueue.map((stu, idx) => {
                   const isCurrent = idx === currentTurnIndex;
                   const isDone = idx < currentTurnIndex;
@@ -295,10 +296,10 @@ export function TurnPickerView({
                         onClick={() => setCurrentTurnIndex(idx)}
                         className={`w-full px-4 py-2.5 text-sm flex items-center justify-between text-left transition-colors ${
                           isCurrent
-                            ? 'bg-blue-50 font-bold text-blue-900'
+                            ? 'bg-blue-50 dark:bg-blue-950/60 font-bold text-blue-900 dark:text-blue-200'
                             : isDone
-                            ? 'text-slate-400 line-through hover:bg-slate-50'
-                            : 'text-slate-800 hover:bg-slate-50'
+                            ? 'text-slate-400 dark:text-slate-500 line-through hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                            : 'text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
                       >
                         <span className="truncate">
@@ -307,7 +308,7 @@ export function TurnPickerView({
                           </span>
                           {stu.name}
                         </span>
-                        <span className="text-xs text-slate-400 shrink-0 ml-2">
+                        <span className="text-xs text-slate-400 dark:text-slate-500 shrink-0 ml-2">
                           {isCurrent ? 'Sedang Tampil' : isDone ? 'Selesai' : stu.gender}
                         </span>
                       </button>
@@ -321,14 +322,14 @@ export function TurnPickerView({
       </section>
 
       {/* Quick Inline Presentation Countdown Card (stays on TurnPickerView) */}
-      <section className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4 self-start">
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+      <section className="lg:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4 self-start">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-2">
-              <Timer className="w-4 h-4 text-blue-700" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+              <Timer className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Timer Giliran Tampil
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Atur waktu tampil siswa langsung di halaman ini.
             </p>
           </div>
@@ -337,15 +338,15 @@ export function TurnPickerView({
             onClick={() => void openTimerOnlyFullscreen()}
             aria-label="Perbesar timer layar penuh"
             title="Tampilkan timer saja dalam layar penuh"
-            className="p-2 rounded-lg border border-slate-200 bg-slate-50 text-blue-700 hover:bg-blue-50 hover:border-blue-300 transition-colors shrink-0"
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-700 hover:border-blue-300 dark:hover:border-blue-600 transition-colors shrink-0"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
         </div>
 
         <div
-          className={`py-5 px-4 rounded-xl text-white text-center space-y-2 transition-colors ${
-            isFinished ? 'bg-red-950' : isLowTime ? 'bg-amber-950' : 'bg-[#0F172A]'
+          className={`py-5 px-4 rounded-2xl text-white text-center space-y-2 transition-colors ${
+            isFinished ? 'bg-red-950' : isLowTime ? 'bg-amber-950' : 'bg-[#0F172A] dark:bg-[#0B1120] border border-transparent dark:border-slate-800'
           }`}
         >
           <div className="text-xs text-slate-300 truncate">
@@ -370,11 +371,11 @@ export function TurnPickerView({
               key={min}
               type="button"
               onClick={() => {
-                setManualMinutes(min);
+                setManualMinutesInput(String(min));
                 timers.setCountdownLabel(`Giliran Presentasi (${min} Menit)`);
                 timers.setCountdownPresetMinutes(min);
               }}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-800 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:border-blue-300 dark:hover:border-blue-600 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap shrink-0"
             >
               {min} Menit
             </button>
@@ -384,31 +385,30 @@ export function TurnPickerView({
         {/* Manual Minutes Input */}
         <form
           onSubmit={handleApplyManualMinutes}
-          className="flex items-end gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200"
+          className="flex items-end gap-2 bg-[#F8FAFC] dark:bg-[#17223B] p-3 rounded-xl border border-slate-200/80 dark:border-slate-800"
         >
           <div className="flex-1 min-w-0">
             <label
               htmlFor="turn-manual-minutes"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Input Menit Manual
             </label>
             <input
               id="turn-manual-minutes"
-              type="number"
-              min={1}
-              max={180}
-              value={manualMinutes}
+              type="text"
+              inputMode="numeric"
+              value={manualMinutesInput}
               onChange={(e) => {
-                const val = parseInt(e.target.value || '1', 10);
-                setManualMinutes(Number.isNaN(val) ? 1 : Math.max(1, Math.min(180, val)));
+                setManualMinutesInput(e.target.value.replace(/[^0-9]/g, ''));
               }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono tabular-nums text-slate-900"
+              placeholder="1–180"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
           <button
             type="submit"
-            className="px-3.5 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+            className="px-3.5 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 whitespace-nowrap shrink-0"
           >
             Atur Menit
           </button>
@@ -420,7 +420,7 @@ export function TurnPickerView({
             onClick={
               timers.countdownRunning ? timers.pauseCountdown : timers.startCountdown
             }
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 whitespace-nowrap"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
           >
             {timers.countdownRunning ? (
               <>
@@ -435,7 +435,7 @@ export function TurnPickerView({
           <button
             type="button"
             onClick={timers.resetCountdown}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-4 h-4" /> Reset
           </button>
@@ -481,7 +481,7 @@ export function TurnPickerView({
                 <button
                   type="button"
                   onClick={() => shuffleTurnOrder(false)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <Shuffle className="w-4 h-4" />
                   Acak Ulang
@@ -490,7 +490,7 @@ export function TurnPickerView({
                   <button
                     type="button"
                     onClick={switchTurnToPopup}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                   >
                     <Minimize2 className="w-4 h-4" />
                     Keluar Layar Penuh
@@ -499,7 +499,7 @@ export function TurnPickerView({
                   <button
                     type="button"
                     onClick={() => void openTurnFullscreen()}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                   >
                     <Maximize2 className="w-4 h-4" />
                     Layar Penuh
@@ -509,7 +509,7 @@ export function TurnPickerView({
                   type="button"
                   onClick={closeAllOverlays}
                   aria-label="Tutup popup giliran"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-red-950/60 hover:border-red-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-red-950/60 hover:border-red-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <X className="w-4 h-4" />
                   Tutup
@@ -544,7 +544,7 @@ export function TurnPickerView({
                 <button
                   type="button"
                   onClick={handleNextStudent}
-                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-base sm:text-lg font-bold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-base sm:text-lg font-bold transition-colors whitespace-nowrap shrink-0"
                 >
                   Siswa Berikutnya
                   <ArrowRight className="w-5 h-5" />
@@ -552,7 +552,7 @@ export function TurnPickerView({
                 <button
                   type="button"
                   onClick={() => setCurrentTurnIndex(0)}
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-base font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-base font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-5 h-5" />
                   Ulang Urutan
@@ -602,13 +602,13 @@ export function TurnPickerView({
                 style={{ width: `${countdownProgressPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={
                   timers.countdownRunning ? timers.pauseCountdown : timers.startCountdown
                 }
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 text-white text-base font-semibold hover:bg-blue-500 whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 text-white text-base font-semibold hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 {timers.countdownRunning ? (
                   <>
@@ -623,7 +623,7 @@ export function TurnPickerView({
               <button
                 type="button"
                 onClick={timers.resetCountdown}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900 text-base font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900 text-base font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-5 h-5" /> Reset
               </button>

@@ -70,6 +70,17 @@ export function RaporTemplateModal({
     setOcrError(null);
   }, [open, activeTemplateId, templates]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const runOcrExtraction = async (
@@ -198,23 +209,28 @@ export function RaporTemplateModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4 no-print"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
       role="dialog"
       aria-modal="true"
       aria-labelledby="rapor-template-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-[#111A2E] text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-          <div>
-            <h3
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2
               id="rapor-template-modal-title"
-              className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2"
+              className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"
             >
-              <Layers className="w-5 h-5 text-blue-700" />
-              Pengelola Template Rapor & Import OCR PDF
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+              <Layers className="w-5 h-5 text-blue-700 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Pengelola Template Rapor &amp; Import OCR PDF</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Pilih template resmi 2 halaman, sesuaikan isi bagian rapor, atau import desain baru dari PDF/gambar menggunakan OCR AI.
             </p>
           </div>
@@ -222,37 +238,39 @@ export function RaporTemplateModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup pengelola template"
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Mode Tabs */}
-        <div className="px-6 pt-3 border-b border-slate-200 bg-slate-50/60 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTab('studio')}
-            className={`px-4 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
-              tab === 'studio'
-                ? 'border-blue-700 text-blue-800 bg-white rounded-t-lg'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Daftar & Kustomisasi Template ({templates.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('ocr')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
-              tab === 'ocr'
-                ? 'border-blue-700 text-blue-800 bg-white rounded-t-lg'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ScanText className="w-4 h-4" />
-            Import Desain via OCR PDF
-          </button>
+        <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B]">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setTab('studio')}
+              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                tab === 'studio'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              Daftar &amp; Kustomisasi Template ({templates.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('ocr')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                tab === 'ocr'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <ScanText className="w-4 h-4" />
+              Import Desain via OCR PDF
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -261,7 +279,7 @@ export function RaporTemplateModal({
             <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6">
               {/* Template List Sidebar */}
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                   Template Tersimpan
                 </div>
                 {templates.map((tpl) => {
@@ -272,8 +290,8 @@ export function RaporTemplateModal({
                       key={tpl.id}
                       className={`rounded-xl border p-3 transition-colors ${
                         isDraft
-                          ? 'border-blue-600 bg-blue-50/50'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/50'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#17223B] hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -285,10 +303,10 @@ export function RaporTemplateModal({
                           }}
                           className="text-left flex-1"
                         >
-                          <div className="text-xs font-bold text-slate-900 leading-snug">
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
                             {tpl.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                             {tpl.twoPageLayout ? '2 Halaman A4' : '1 Halaman'} ·{' '}
                             {tpl.source === 'builtin'
                               ? 'Bawaan Resmi'
@@ -302,14 +320,14 @@ export function RaporTemplateModal({
                             type="button"
                             onClick={() => onDeleteTemplate(tpl.id)}
                             aria-label={`Hapus template ${tpl.name}`}
-                            className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                            className="p-1 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
                       {isActive && (
-                        <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                        <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Sedang Dipakai
                         </div>
@@ -325,134 +343,134 @@ export function RaporTemplateModal({
                   <div>
                     <label
                       htmlFor="tpl-name"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
                     >
                       Nama Template
                     </label>
-                    <input
-                      id="tpl-name"
-                      type="text"
-                      value={draft.name}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, name: e.target.value }))
-                      }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                    />
+                      <input
+                        id="tpl-name"
+                        type="text"
+                        value={draft.name}
+                        onChange={(e) =>
+                          setDraft((prev) => ({ ...prev, name: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tpl-doc-title"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Judul Utama Rapor
+                      </label>
+                      <input
+                        id="tpl-doc-title"
+                        type="text"
+                        value={draft.documentTitle}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            documentTitle: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tpl-subject-group"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Subheader Kelompok Mapel
+                      </label>
+                      <input
+                        id="tpl-subject-group"
+                        type="text"
+                        value={draft.subjectGroupLabel}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            subjectGroupLabel: e.target.value,
+                          }))
+                        }
+                        placeholder="Contoh: Mata Pelajaran Wajib"
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tpl-city-date"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Kota & Tanggal Tanda Tangan
+                      </label>
+                      <input
+                        id="tpl-city-date"
+                        type="text"
+                        value={draft.cityDateText}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            cityDateText: e.target.value,
+                          }))
+                        }
+                        placeholder="Contoh: Wonogiri, 20 Juni 2026 (kosongkan = otomatis)"
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label
-                      htmlFor="tpl-doc-title"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Judul Utama Rapor
-                    </label>
-                    <input
-                      id="tpl-doc-title"
-                      type="text"
-                      value={draft.documentTitle}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          documentTitle: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="tpl-subject-group"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Subheader Kelompok Mapel
-                    </label>
-                    <input
-                      id="tpl-subject-group"
-                      type="text"
-                      value={draft.subjectGroupLabel}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          subjectGroupLabel: e.target.value,
-                        }))
-                      }
-                      placeholder="Contoh: Mata Pelajaran Wajib"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="tpl-city-date"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Kota & Tanggal Tanda Tangan
-                    </label>
-                    <input
-                      id="tpl-city-date"
-                      type="text"
-                      value={draft.cityDateText}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          cityDateText: e.target.value,
-                        }))
-                      }
-                      placeholder="Contoh: Wonogiri, 20 Juni 2026 (kosongkan = otomatis)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                    />
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="tpl-kokurikuler-act"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Nama Kegiatan Kokurikuler (P5)
-                    </label>
-                    <input
-                      id="tpl-kokurikuler-act"
-                      type="text"
-                      value={draft.kokurikulerActivityName}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          kokurikulerActivityName: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="tpl-kokurikuler-act"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Nama Kegiatan Kokurikuler (P5)
+                      </label>
+                      <input
+                        id="tpl-kokurikuler-act"
+                        type="text"
+                        value={draft.kokurikulerActivityName}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            kokurikulerActivityName: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tpl-promotion-text"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                      >
+                        Teks Keterangan Kenaikan Kelas (Opsional)
+                      </label>
+                      <input
+                        id="tpl-promotion-text"
+                        type="text"
+                        value={draft.promotionTextOverride}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            promotionTextOverride: e.target.value,
+                          }))
+                        }
+                        placeholder="Otomatis sesuai kelas & semester (mis: Naik ke kelas II)"
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label
-                      htmlFor="tpl-promotion-text"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Teks Keterangan Kenaikan Kelas (Opsional)
-                    </label>
-                    <input
-                      id="tpl-promotion-text"
-                      type="text"
-                      value={draft.promotionTextOverride}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          promotionTextOverride: e.target.value,
-                        }))
-                      }
-                      placeholder="Otomatis sesuai kelas & semester (mis: Naik ke kelas II)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                    />
-                  </div>
-                </div>
 
-                {/* Layout & Section Toggles */}
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-                  <div className="text-xs font-bold text-slate-700 mb-2">
-                    Struktur &amp; Bagian yang Ditampilkan
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-slate-700">
+                  {/* Layout & Section Toggles */}
+                  <div className="bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5">
+                    <div className="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
+                      Struktur &amp; Bagian yang Ditampilkan
+                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-slate-700 dark:text-slate-300">
                     {(
                       [
                         ['twoPageLayout', 'Layout 2 Halaman A4'],
@@ -495,9 +513,9 @@ export function RaporTemplateModal({
 
                 {/* Ekstrakurikuler Items */}
                 {draft.showEkstrakurikuler && (
-                  <div className="border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
                         Item Ekstrakurikuler (gunakan {'{nama}'} untuk nama siswa)
                       </span>
                       <button
@@ -515,7 +533,7 @@ export function RaporTemplateModal({
                             ],
                           }))
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Tambah Ekskul
@@ -537,7 +555,7 @@ export function RaporTemplateModal({
                               return { ...prev, ekstrakurikulerItems: next };
                             })
                           }
-                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
+                          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
                         <input
                           type="text"
@@ -553,7 +571,7 @@ export function RaporTemplateModal({
                               return { ...prev, ekstrakurikulerItems: next };
                             })
                           }
-                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
                         {draft.ekstrakurikulerItems.length > 1 && (
                           <button
@@ -568,7 +586,7 @@ export function RaporTemplateModal({
                               }))
                             }
                             aria-label={`Hapus Ekskul ${idx + 1}`}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -582,7 +600,7 @@ export function RaporTemplateModal({
                   <button
                     type="button"
                     onClick={handleSaveDraft}
-                    className="px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800"
+                    className="px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
                   >
                     {draft.source === 'builtin'
                       ? 'Simpan Sebagai Salinan & Terapkan'
@@ -594,8 +612,8 @@ export function RaporTemplateModal({
           ) : (
             <div className="space-y-5">
               {/* Upload / Sample OCR Box */}
-              <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center bg-slate-50/70 space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
+              <div className="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-6 text-center bg-[#F8FAFC] dark:bg-[#17223B] space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 flex items-center justify-center mx-auto">
                   {ocrLoading ? (
                     <Loader2 className="w-6 h-6 animate-spin" />
                   ) : (
@@ -603,10 +621,10 @@ export function RaporTemplateModal({
                   )}
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Unggah Contoh Rapor PDF atau Gambar (PNG/JPG)
                   </h4>
-                  <p className="text-xs text-slate-600 mt-1 max-w-xl mx-auto">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-xl mx-auto">
                     Fitur OCR PDF membaca struktur tata letak rapor sekolah Anda (judul, kolom identitas, subheader mapel, kokurikuler, ekskul, halaman 2, hingga format tanda tangan) lalu mengubahnya otomatis menjadi template siap cetak.
                   </p>
                 </div>
@@ -625,7 +643,7 @@ export function RaporTemplateModal({
                     type="button"
                     disabled={ocrLoading}
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <FileUp className="w-4 h-4" />
                     {ocrLoading ? 'Memproses OCR PDF...' : 'Pilih File PDF / Gambar'}
@@ -634,9 +652,9 @@ export function RaporTemplateModal({
                     type="button"
                     disabled={ocrLoading}
                     onClick={handleAnalyzeAttachedSamplePdf}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs sm:text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
-                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                     Ekstrak dari PDF Contoh Terlampir
                   </button>
                 </div>
@@ -645,22 +663,22 @@ export function RaporTemplateModal({
               {ocrError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-800"
+                  className="rounded-xl border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs sm:text-sm text-red-800 dark:text-red-300"
                 >
                   {ocrError}
                 </div>
               )}
 
               {ocrResult && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <FileText className="w-5 h-5 text-emerald-700" />
+                      <FileText className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                       <div>
-                        <div className="text-sm font-bold text-slate-900">
+                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
                           {ocrResult.name}
                         </div>
-                        <div className="text-xs text-slate-600">
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
                           Sumber: {ocrResult.sourceFileName} ·{' '}
                           {ocrResult.twoPageLayout ? '2 Halaman A4' : '1 Halaman'}
                         </div>
@@ -669,7 +687,7 @@ export function RaporTemplateModal({
                     <button
                       type="button"
                       onClick={handleApplyOcrResult}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 dark:bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 whitespace-nowrap shrink-0"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       Simpan & Terapkan Template OCR
@@ -677,14 +695,14 @@ export function RaporTemplateModal({
                   </div>
 
                   {ocrResult.ocrNotes && (
-                    <p className="text-xs text-slate-700 bg-white border border-emerald-200/70 rounded-lg p-3 leading-relaxed">
+                    <p className="text-xs text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-emerald-200/70 dark:border-emerald-800/50 rounded-xl p-3 leading-relaxed">
                       {ocrResult.ocrNotes}
                     </p>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-1">
-                      <div className="font-bold text-slate-800">
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                      <div className="font-bold text-slate-800 dark:text-slate-100">
                         Struktur Terdeteksi
                       </div>
                       <div>Judul: {ocrResult.documentTitle}</div>
@@ -701,11 +719,11 @@ export function RaporTemplateModal({
                         Kota/Tanggal: {ocrResult.cityDateText || 'Otomatis'}
                       </div>
                     </div>
-                    <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-1">
-                      <div className="font-bold text-slate-800">
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                      <div className="font-bold text-slate-800 dark:text-slate-100">
                         Mapel Terbaca ({ocrResult.detectedSubjectsSummary?.length ?? 0})
                       </div>
-                      <div className="text-slate-600 leading-relaxed">
+                      <div className="text-slate-600 dark:text-slate-300 leading-relaxed">
                         {ocrResult.detectedSubjectsSummary?.length
                           ? ocrResult.detectedSubjectsSummary.join(', ')
                           : 'Tidak ada daftar mapel spesifik'}

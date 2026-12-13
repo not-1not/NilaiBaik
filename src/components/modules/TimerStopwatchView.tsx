@@ -112,19 +112,19 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
   return (
     <div className="space-y-6">
       {/* Module Top Action Strip */}
-      <div className="bg-white rounded-xl border border-slate-200 px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
             Timer &amp; Stopwatch Kelas
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Tampilkan waktu aktivitas kelas secara fokus ke layar proyektor siswa.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void openFullscreen('both')}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
         >
           <Maximize2 className="w-4 h-4" />
           Layar Penuh
@@ -133,14 +133,14 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Panel 1: Countdown Timer */}
-        <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-5">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
-                <Timer className="w-4 h-4 text-blue-700" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+                <Timer className="w-4 h-4 text-blue-700 dark:text-blue-400" />
                 Timer Hitung Mundur
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Untuk batas waktu kuis, ulangan, presentasi, atau diskusi kelompok.
               </p>
             </div>
@@ -149,20 +149,20 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
                 type="button"
                 onClick={() => timers.setCountdownMuted(!timers.countdownMuted)}
                 aria-label={timers.countdownMuted ? 'Aktifkan suara alarm' : 'Bisukan suara alarm'}
-                className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
                 title={timers.countdownMuted ? 'Alarm dibisukan' : 'Alarm suara aktif'}
               >
                 {timers.countdownMuted ? (
                   <VolumeX className="w-4 h-4 text-slate-400" />
                 ) : (
-                  <Volume2 className="w-4 h-4 text-blue-700" />
+                  <Volume2 className="w-4 h-4 text-blue-700 dark:text-blue-400" />
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => void openFullscreen('timer')}
                 aria-label="Mode layar penuh timer"
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 Layar Penuh
@@ -173,7 +173,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
           <div>
             <label
               htmlFor="countdown-activity-label"
-              className="block text-xs font-semibold text-slate-600 mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1"
             >
               Nama Kegiatan
             </label>
@@ -183,18 +183,18 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               value={timers.countdownLabel}
               onChange={(e) => timers.setCountdownLabel(e.target.value)}
               placeholder="Contoh: Ulangan Harian Matematika"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
           {/* Digital Display */}
           <div
-            className={`rounded-xl p-6 text-center space-y-3 transition-colors ${
+            className={`rounded-2xl p-6 text-center space-y-3 transition-colors ${
               isFinished
                 ? 'bg-red-950 text-white'
                 : isLowTime
                 ? 'bg-amber-950 text-white'
-                : 'bg-[#0F172A] text-white'
+                : 'bg-[#0F172A] dark:bg-[#0B1120] border border-transparent dark:border-slate-800 text-white'
             }`}
           >
             <div className="text-xs font-medium text-slate-300 truncate">
@@ -234,7 +234,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               onClick={
                 timers.countdownRunning ? timers.pauseCountdown : timers.startCountdown
               }
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 whitespace-nowrap"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
             >
               {timers.countdownRunning ? (
                 <>
@@ -251,7 +251,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
             <button
               type="button"
               onClick={timers.resetCountdown}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-4 h-4" />
               Reset
@@ -259,8 +259,8 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
           </div>
 
           {/* Quick Presets */}
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            <div className="text-xs font-semibold text-slate-600">
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
               Preset Cepat Durasi
             </div>
             <div className="flex flex-wrap gap-2">
@@ -273,7 +273,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
                     setCustomSeconds(0);
                     timers.setCountdownPresetMinutes(mins, 0);
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-800 whitespace-nowrap"
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:border-blue-300 dark:hover:border-blue-600 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap shrink-0"
                 >
                   {mins} Menit
                 </button>
@@ -282,11 +282,11 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
           </div>
 
           {/* Custom Duration Input */}
-          <div className="grid grid-cols-3 gap-2.5 items-end bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <div className="grid grid-cols-3 gap-2.5 items-end bg-[#F8FAFC] dark:bg-[#17223B] p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
             <div>
               <label
                 htmlFor="timer-custom-min"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
               >
                 Menit
               </label>
@@ -296,16 +296,17 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
                 min={0}
                 max={180}
                 value={customMinutes}
-                onChange={(e) =>
-                  setCustomMinutes(Math.max(0, Math.min(180, parseInt(e.target.value || '0', 10))))
-                }
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono tabular-nums"
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value || '0', 10);
+                  setCustomMinutes(Number.isFinite(parsed) ? Math.max(0, Math.min(180, parsed)) : 0);
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-1.5 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
             <div>
               <label
                 htmlFor="timer-custom-sec"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
               >
                 Detik
               </label>
@@ -315,16 +316,17 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
                 min={0}
                 max={59}
                 value={customSeconds}
-                onChange={(e) =>
-                  setCustomSeconds(Math.max(0, Math.min(59, parseInt(e.target.value || '0', 10))))
-                }
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono tabular-nums"
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value || '0', 10);
+                  setCustomSeconds(Number.isFinite(parsed) ? Math.max(0, Math.min(59, parsed)) : 0);
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-1.5 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
             <button
               type="button"
               onClick={applyCustomDuration}
-              className="px-3.5 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 whitespace-nowrap shrink-0"
             >
               Atur Durasi
             </button>
@@ -332,14 +334,14 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
         </section>
 
         {/* Panel 2: Stopwatch */}
-        <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5 flex flex-col">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-5 flex flex-col">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
-                <Watch className="w-4 h-4 text-blue-700" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+                <Watch className="w-4 h-4 text-blue-700 dark:text-blue-400" />
                 Stopwatch &amp; Catatan Putaran
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Mengukur kecepatan membaca, praktik PJOK, atau durasi aktivitas siswa dengan pencatat putaran (lap).
               </p>
             </div>
@@ -347,7 +349,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               type="button"
               onClick={() => void openFullscreen('stopwatch')}
               aria-label="Mode layar penuh stopwatch"
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
             >
               <Maximize2 className="w-3.5 h-3.5" />
               Layar Penuh
@@ -355,7 +357,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
           </div>
 
           {/* Digital Stopwatch Display */}
-          <div className="rounded-xl p-6 bg-slate-900 text-white text-center space-y-2">
+          <div className="rounded-2xl p-6 bg-[#0F172A] dark:bg-[#0B1120] border border-transparent dark:border-slate-800 text-white text-center space-y-2">
             <div className="text-xs font-medium text-slate-400">
               Waktu Berjalan (Menit : Detik . Perseratus)
             </div>
@@ -377,7 +379,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               onClick={
                 timers.stopwatchRunning ? timers.pauseStopwatch : timers.startStopwatch
               }
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 whitespace-nowrap"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
             >
               {timers.stopwatchRunning ? (
                 <>
@@ -394,8 +396,8 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
             <button
               type="button"
               onClick={timers.recordStopwatchLap}
-              disabled={!timers.stopwatchRunning && timers.stopwatchElapsedMs === 0}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-blue-300 bg-blue-50 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+              disabled={!timers.stopwatchRunning && liveStopwatchMs === 0}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-blue-300 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/50 text-sm font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/80 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <Flag className="w-4 h-4" />
               Catat Putaran
@@ -403,7 +405,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
             <button
               type="button"
               onClick={timers.resetStopwatch}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-4 h-4" />
               Reset
@@ -411,38 +413,38 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
           </div>
 
           {/* Lap Table */}
-          <div className="flex-1 border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-between">
+          <div className="flex-1 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col">
+            <div className="px-4 py-2.5 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-between">
               <span>Riwayat Putaran (Lap)</span>
-              <span className="tabular-nums text-slate-500">
+              <span className="tabular-nums text-slate-500 dark:text-slate-400">
                 {timers.stopwatchLaps.length} data
               </span>
             </div>
             {timers.stopwatchLaps.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 flex-1 flex items-center justify-center">
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 flex-1 flex items-center justify-center">
                 Tekan <strong className="mx-1">Mulai Stopwatch</strong> lalu{' '}
                 <strong className="mx-1">Catat Putaran</strong> untuk mencatat selisih waktu.
               </div>
             ) : (
               <div className="max-h-64 overflow-y-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50/70 border-b border-slate-100 text-slate-500">
+                  <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                     <tr>
                       <th className="px-4 py-2">Putaran</th>
                       <th className="px-4 py-2 text-right">Selisih Putaran</th>
                       <th className="px-4 py-2 text-right">Total Waktu</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                     {timers.stopwatchLaps.map((lap) => (
                       <tr key={lap.lapNumber}>
-                        <td className="px-4 py-2 font-semibold text-slate-800 tabular-nums">
+                        <td className="px-4 py-2 font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                           Putaran {lap.lapNumber}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono text-blue-700 tabular-nums">
+                        <td className="px-4 py-2 text-right font-mono text-blue-700 dark:text-blue-400 tabular-nums">
                           +{formatStopwatchMs(lap.splitMs).formatted}
                         </td>
-                        <td className="px-4 py-2 text-right font-mono font-bold text-slate-900 tabular-nums">
+                        <td className="px-4 py-2 text-right font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                           {formatStopwatchMs(lap.totalMs).formatted}
                         </td>
                       </tr>
@@ -471,11 +473,11 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
         >
           {/* Fullscreen Top Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
               <button
                 type="button"
                 onClick={() => setFullscreenTarget('timer')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   fullscreenTarget === 'timer'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:text-white'
@@ -486,7 +488,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               <button
                 type="button"
                 onClick={() => setFullscreenTarget('stopwatch')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   fullscreenTarget === 'stopwatch'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:text-white'
@@ -497,7 +499,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
               <button
                 type="button"
                 onClick={() => setFullscreenTarget('both')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   fullscreenTarget === 'both'
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:text-white'
@@ -510,7 +512,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
             <button
               type="button"
               onClick={closeFullscreen}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-700 bg-slate-900 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
               <Minimize2 className="w-4 h-4" />
               Keluar Layar Penuh
@@ -593,7 +595,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
                   <button
                     type="button"
                     onClick={timers.recordStopwatchLap}
-                    disabled={!timers.stopwatchRunning && timers.stopwatchElapsedMs === 0}
+                    disabled={!timers.stopwatchRunning && liveStopwatchMs === 0}
                     className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-blue-500/40 bg-blue-950/60 text-base font-semibold text-blue-200 hover:bg-blue-900/60 disabled:opacity-50 whitespace-nowrap"
                   >
                     <Flag className="w-5 h-5" /> Putaran
@@ -709,7 +711,7 @@ export function TimerStopwatchView({ timers }: TimerStopwatchViewProps) {
                     <button
                       type="button"
                       onClick={timers.recordStopwatchLap}
-                      disabled={!timers.stopwatchRunning && timers.stopwatchElapsedMs === 0}
+                      disabled={!timers.stopwatchRunning && liveStopwatchMs === 0}
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-blue-500/40 bg-blue-950/60 text-sm font-semibold text-blue-200 hover:bg-blue-900/60 disabled:opacity-50 whitespace-nowrap"
                     >
                       <Flag className="w-4 h-4" /> Putaran

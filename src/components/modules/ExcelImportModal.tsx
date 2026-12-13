@@ -58,6 +58,17 @@ export function ExcelImportModal({
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const handleFileChange = async (file: File | undefined) => {
     if (!file) return;
     try {
@@ -151,26 +162,31 @@ export function ExcelImportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[1px] no-print"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] no-print"
       role="dialog"
       aria-modal="true"
       aria-labelledby="excel-import-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="w-full max-w-3xl bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+      <div className="w-full max-w-3xl bg-white dark:bg-[#111A2E] text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2
               id="excel-import-title"
-              className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2"
+              className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"
             >
-              <FileSpreadsheet className="w-5 h-5 text-emerald-700 shrink-0" />
+              <FileSpreadsheet className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
               <span className="truncate">
                 {mode === 'students'
                   ? 'Impor File Excel / CSV Daftar Siswa (Format Dapodik)'
                   : `Impor Nilai dari Excel / CSV · ${subject?.name || 'Mapel'}`}
               </span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {mode === 'students'
                 ? 'Mendukung file .xlsx, .xls, dan .csv dengan kolom NIS/NIPD, NISN, Nama Siswa, dan JK (L/P).'
                 : 'Otomatis mencocokkan siswa lewat NISN, NIS, atau Nama dan membaca kolom NH1–NH8, ASTS, serta ASAS.'}
@@ -180,7 +196,7 @@ export function ExcelImportModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup dialog impor Excel"
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -188,16 +204,16 @@ export function ExcelImportModal({
 
         <div className="p-6 space-y-4 overflow-y-auto flex-1">
           {/* Upload Zone */}
-          <div className="border-2 border-dashed border-slate-300 rounded-xl p-5 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-5 bg-[#F8FAFC] dark:bg-[#17223B] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <FileUp className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 truncate">
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                   {fileName || 'Pilih file Excel (.xlsx / .xls) atau CSV'}
                 </div>
-                <div className="text-xs text-slate-500 mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {sheetNames.length > 0
                     ? `${sheetNames.length} sheet terbaca`
                     : 'Header kolom terdeteksi otomatis dari 15 baris pertama'}
@@ -209,7 +225,7 @@ export function ExcelImportModal({
               <button
                 type="button"
                 onClick={handleDownloadSampleTemplate}
-                className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
               >
                 Unduh Contoh Format
               </button>
@@ -226,7 +242,7 @@ export function ExcelImportModal({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 <FileUp className="w-3.5 h-3.5" />
                 {fileName ? 'Ganti File' : 'Pilih File Excel'}
@@ -236,16 +252,16 @@ export function ExcelImportModal({
 
           {/* Multi-sheet picker + Strategy */}
           {sheetNames.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#17223B] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 text-xs">
               <div className="flex items-center gap-2">
-                <label htmlFor="excel-sheet-select" className="font-semibold text-slate-700">
+                <label htmlFor="excel-sheet-select" className="font-semibold text-slate-700 dark:text-slate-200">
                   Sheet Sumber:
                 </label>
                 <select
                   id="excel-sheet-select"
                   value={selectedSheetIndex}
                   onChange={(e) => handleSheetChange(Number(e.target.value))}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   {sheetNames.map((name, idx) => (
                     <option key={`${name}-${idx}`} value={idx}>
@@ -257,14 +273,14 @@ export function ExcelImportModal({
 
               {mode === 'students' && (
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-slate-700">Mode Gabung:</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">Mode Gabung:</span>
                   <select
                     aria-label="Strategi impor siswa"
                     value={studentStrategy}
                     onChange={(e) =>
                       setStudentStrategy(e.target.value as 'merge' | 'append')
                     }
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white"
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="merge">Perbarui yang Cocok + Tambah Baru</option>
                     <option value="append">Tambahkan Semua Sebagai Baru</option>
@@ -277,8 +293,8 @@ export function ExcelImportModal({
           {/* Warnings */}
           {((mode === 'students' && studentPreview?.warnings.length) ||
             (mode === 'scores' && scorePreview?.warnings.length)) ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
               <div>
                 {(mode === 'students'
                   ? studentPreview?.warnings
@@ -293,7 +309,7 @@ export function ExcelImportModal({
           {/* Student Import Preview Table */}
           {mode === 'students' && studentPreview && studentPreview.rows.length > 0 && (
             <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <span>
                   Terdeteksi <strong>{studentPreview.rows.length}</strong> siswa pada sheet{' '}
                   <strong>{studentPreview.sheetName}</strong>
@@ -303,9 +319,9 @@ export function ExcelImportModal({
                   {studentPreview.rows.filter((r) => r.action === 'update').length} Perbarui
                 </span>
               </div>
-              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
+                  <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold sticky top-0">
                     <tr>
                       <th className="px-3 py-2 w-12 text-center">Baris</th>
                       <th className="px-3 py-2">NIS</th>
@@ -315,21 +331,21 @@ export function ExcelImportModal({
                       <th className="px-3 py-2 text-right">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                     {studentPreview.rows.map((r) => (
                       <tr key={r.rowNumber}>
-                        <td className="px-3 py-2 text-center text-slate-400 tabular-nums">
+                        <td className="px-3 py-2 text-center text-slate-400 dark:text-slate-500 tabular-nums">
                           {r.rowNumber}
                         </td>
                         <td className="px-3 py-2 font-mono">{r.nis || '–'}</td>
                         <td className="px-3 py-2 font-mono">{r.nisn || '–'}</td>
-                        <td className="px-3 py-2 font-semibold text-slate-900">{r.name}</td>
+                        <td className="px-3 py-2 font-semibold text-slate-900 dark:text-slate-100">{r.name}</td>
                         <td className="px-3 py-2 text-center">{r.gender}</td>
                         <td className="px-3 py-2 text-right font-semibold">
                           {studentStrategy === 'append' || r.action === 'create' ? (
-                            <span className="text-blue-700">Siswa Baru</span>
+                            <span className="text-blue-700 dark:text-blue-400">Siswa Baru</span>
                           ) : (
-                            <span className="text-emerald-700">Perbarui Data</span>
+                            <span className="text-emerald-700 dark:text-emerald-400">Perbarui Data</span>
                           )}
                         </td>
                       </tr>
@@ -343,22 +359,22 @@ export function ExcelImportModal({
           {/* Score Import Preview Table */}
           {mode === 'scores' && scorePreview && scorePreview.rows.length > 0 && (
             <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <span>
                   Kolom nilai terdeteksi:{' '}
-                  <strong className="text-slate-900">
+                  <strong className="text-slate-900 dark:text-slate-100">
                     {scorePreview.detectedColumns.join(', ')}
                   </strong>
                 </span>
                 <span className="tabular-nums">
-                  <strong className="text-emerald-700">{scorePreview.matchedCount}</strong> cocok
-                  · <strong className="text-amber-700">{scorePreview.unmatchedCount}</strong>{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-400">{scorePreview.matchedCount}</strong> cocok
+                  · <strong className="text-amber-700 dark:text-amber-400">{scorePreview.unmatchedCount}</strong>{' '}
                   tidak cocok
                 </span>
               </div>
-              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
+                  <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold sticky top-0">
                     <tr>
                       <th className="px-3 py-2">Nama di File</th>
                       <th className="px-3 py-2">Cocok dengan Siswa</th>
@@ -367,25 +383,25 @@ export function ExcelImportModal({
                       <th className="px-3 py-2 text-center">ASAS</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                     {scorePreview.rows.map((r) => (
                       <tr
                         key={r.rowNumber}
-                        className={r.matchedStudentId ? '' : 'bg-amber-50/40'}
+                        className={r.matchedStudentId ? '' : 'bg-amber-50/40 dark:bg-amber-950/25'}
                       >
-                        <td className="px-3 py-2 font-medium text-slate-800">
+                        <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-200">
                           {r.rawName || r.rawNisn || r.rawNis}
                         </td>
                         <td className="px-3 py-2">
                           {r.matchedStudentName ? (
-                            <span className="text-emerald-700 font-semibold">
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                               {r.matchedStudentName}{' '}
-                              <span className="text-[10px] text-slate-400">
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
                                 ({r.matchBy.toUpperCase()})
                               </span>
                             </span>
                           ) : (
-                            <span className="text-amber-700">Tidak ditemukan di kelas</span>
+                            <span className="text-amber-700 dark:text-amber-400">Tidak ditemukan di kelas</span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-center font-mono tabular-nums">
@@ -406,11 +422,11 @@ export function ExcelImportModal({
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
           >
             Batal
           </button>
@@ -418,7 +434,7 @@ export function ExcelImportModal({
             type="button"
             disabled={!canApply}
             onClick={handleApply}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 dark:bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 dark:hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <CheckCircle2 className="w-4 h-4" />
             {mode === 'students'

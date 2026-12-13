@@ -19,6 +19,7 @@ import {
   updateDoc,
   writeBatch,
   type FirestoreSettings,
+  type WriteBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
@@ -278,6 +279,21 @@ function normalizeNhColumns(cols: NhColumnConfig[]): NhColumnConfig[] {
   return padded;
 }
 
+const MAX_BATCH_OPS = 350;
+
+async function commitChunkedOperations(
+  ops: ((batch: WriteBatch) => void)[]
+): Promise<void> {
+  for (let i = 0; i < ops.length; i += MAX_BATCH_OPS) {
+    const chunk = ops.slice(i, i + MAX_BATCH_OPS);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      op(batch);
+    }
+    await batch.commit();
+  }
+}
+
 export async function ensureUserDocs(user: User): Promise<void> {
   if (!user.uid) return;
   const profilePath = `users/${user.uid}`;
@@ -381,6 +397,9 @@ export async function loadClassesFromFirestore(uid: string): Promise<ClassBundle
           gradesByStudent: sc.gradesByStudent ?? {},
           katrolFinal: sc.katrolFinal,
           katrolQuick: sc.katrolQuick,
+          ...(sc.reverseGrading && typeof sc.reverseGrading === 'object'
+            ? { reverseGrading: sc.reverseGrading }
+            : {}),
         };
       }
 
@@ -454,8 +473,7 @@ export async function syncClassBundleToFirestore(
     const existingSubIds = new Set(existingSubSnap.docs.map((d) => d.id));
     const existingScoIds = new Set(existingScoSnap.docs.map((d) => d.id));
 
-    const batch = writeBatch(db);
-    let opCount = 0;
+    const ops: ((batch: WriteBatch) => void)[] = [];
 
     const currentStuIds = new Set<string>();
     for (const student of bundle.students) {
@@ -477,27 +495,30 @@ export async function syncClassBundleToFirestore(
         achievements: (student.achievements ?? []).slice(0, 20),
       };
       if (!existingStuIds.has(sid)) {
-        batch.set(ref, {
-          id: sid,
-          ownerId: uid,
-          classId,
-          ...baseFields,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        ops.push((batch) =>
+          batch.set(ref, {
+            id: sid,
+            ownerId: uid,
+            classId,
+            ...baseFields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
       } else {
-        batch.update(ref, {
-          ...baseFields,
-          updatedAt: serverTimestamp(),
-        });
+        ops.push((batch) =>
+          batch.update(ref, {
+            ...baseFields,
+            updatedAt: serverTimestamp(),
+          })
+        );
       }
-      opCount++;
     }
 
     for (const oldId of existingStuIds) {
       if (!currentStuIds.has(oldId)) {
-        batch.delete(doc(db, 'users', uid, 'classes', classId, 'students', oldId));
-        opCount++;
+        const delRef = doc(db, 'users', uid, 'classes', classId, 'students', oldId);
+        ops.push((batch) => batch.delete(delRef));
       }
     }
 
@@ -513,31 +534,46 @@ export async function syncClassBundleToFirestore(
         nhColumns: normalizeNhColumns(subject.nhColumns),
       };
       if (!existingSubIds.has(subId)) {
-        batch.set(ref, {
-          id: subId,
-          ownerId: uid,
-          classId,
-          ...baseFields,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        ops.push((batch) =>
+          batch.set(ref, {
+            id: subId,
+            ownerId: uid,
+            classId,
+            ...baseFields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
       } else {
-        batch.update(ref, {
-          ...baseFields,
-          updatedAt: serverTimestamp(),
-        });
+        ops.push((batch) =>
+          batch.update(ref, {
+            ...baseFields,
+            updatedAt: serverTimestamp(),
+          })
+        );
       }
-      opCount++;
     }
 
     for (const oldSubId of existingSubIds) {
       if (!currentSubIds.has(oldSubId)) {
-        batch.delete(doc(db, 'users', uid, 'classes', classId, 'subjects', oldSubId));
-        opCount++;
+        const delRef = doc(db, 'users', uid, 'classes', classId, 'subjects', oldSubId);
+        ops.push((batch) => batch.delete(delRef));
       }
     }
 
     const currentScoIds = new Set<string>();
+    const validCols = new Set<string>([
+      'NH1',
+      'NH2',
+      'NH3',
+      'NH4',
+      'NH5',
+      'NH6',
+      'NH7',
+      'NH8',
+      'ASTS',
+      'ASAS',
+    ]);
     for (const [subKey, sheet] of Object.entries(bundle.scores)) {
       const subId = sanitizeId(subKey);
       currentScoIds.add(subId);
@@ -552,18 +588,6 @@ export async function syncClassBundleToFirestore(
           reverseAutoCols?: AssessmentColumnKey[];
         }
       > = {};
-      const validCols = new Set<string>([
-        'NH1',
-        'NH2',
-        'NH3',
-        'NH4',
-        'NH5',
-        'NH6',
-        'NH7',
-        'NH8',
-        'ASTS',
-        'ASAS',
-      ]);
       for (const [stuId, entry] of Object.entries(sheet.gradesByStudent ?? {})) {
         const nhPadded = [...(entry.nh ?? [])]
           .slice(0, 8)
@@ -593,37 +617,57 @@ export async function syncClassBundleToFirestore(
         }
         cleanGrades[stuId] = cleanedEntry;
       }
+
+      const cleanReverseGrading = sheet.reverseGrading
+        ? {
+            enabled: Boolean(sheet.reverseGrading.enabled),
+            manualCols: Array.isArray(sheet.reverseGrading.manualCols)
+              ? sheet.reverseGrading.manualCols
+                  .filter((c): c is AssessmentColumnKey => validCols.has(c))
+                  .slice(0, 10)
+              : [],
+            defaultTarget: Number.isFinite(sheet.reverseGrading.defaultTarget)
+              ? Math.max(0, Math.min(100, sheet.reverseGrading.defaultTarget))
+              : 75,
+          }
+        : undefined;
+
       if (!existingScoIds.has(subId)) {
-        batch.set(ref, {
-          subjectId: subId,
-          ownerId: uid,
-          classId,
-          gradesByStudent: cleanGrades,
-          katrolFinal: sheet.katrolFinal,
-          katrolQuick: sheet.katrolQuick,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        ops.push((batch) =>
+          batch.set(ref, {
+            subjectId: subId,
+            ownerId: uid,
+            classId,
+            gradesByStudent: cleanGrades,
+            katrolFinal: sheet.katrolFinal,
+            katrolQuick: sheet.katrolQuick,
+            ...(cleanReverseGrading ? { reverseGrading: cleanReverseGrading } : {}),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
       } else {
-        batch.update(ref, {
-          gradesByStudent: cleanGrades,
-          katrolFinal: sheet.katrolFinal,
-          katrolQuick: sheet.katrolQuick,
-          updatedAt: serverTimestamp(),
-        });
+        ops.push((batch) =>
+          batch.update(ref, {
+            gradesByStudent: cleanGrades,
+            katrolFinal: sheet.katrolFinal,
+            katrolQuick: sheet.katrolQuick,
+            ...(cleanReverseGrading ? { reverseGrading: cleanReverseGrading } : {}),
+            updatedAt: serverTimestamp(),
+          })
+        );
       }
-      opCount++;
     }
 
     for (const oldScoId of existingScoIds) {
       if (!currentScoIds.has(oldScoId)) {
-        batch.delete(doc(db, 'users', uid, 'classes', classId, 'scores', oldScoId));
-        opCount++;
+        const delRef = doc(db, 'users', uid, 'classes', classId, 'scores', oldScoId);
+        ops.push((batch) => batch.delete(delRef));
       }
     }
 
-    if (opCount > 0) {
-      await batch.commit();
+    if (ops.length > 0) {
+      await commitChunkedOperations(ops);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, classPath);
@@ -642,12 +686,13 @@ export async function deleteClassFromFirestore(
       getDocs(collection(db, 'users', uid, 'classes', classId, 'subjects')),
       getDocs(collection(db, 'users', uid, 'classes', classId, 'scores')),
     ]);
-    const batch = writeBatch(db);
-    stuSnap.docs.forEach((d) => batch.delete(d.ref));
-    subSnap.docs.forEach((d) => batch.delete(d.ref));
-    scoSnap.docs.forEach((d) => batch.delete(d.ref));
-    batch.delete(doc(db, 'users', uid, 'classes', classId));
-    await batch.commit();
+    const ops: ((batch: WriteBatch) => void)[] = [];
+    stuSnap.docs.forEach((d) => ops.push((batch) => batch.delete(d.ref)));
+    subSnap.docs.forEach((d) => ops.push((batch) => batch.delete(d.ref)));
+    scoSnap.docs.forEach((d) => ops.push((batch) => batch.delete(d.ref)));
+    const classDocRef = doc(db, 'users', uid, 'classes', classId);
+    ops.push((batch) => batch.delete(classDocRef));
+    await commitChunkedOperations(ops);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, classPath);
   }

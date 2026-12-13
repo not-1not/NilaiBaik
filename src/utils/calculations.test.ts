@@ -5,6 +5,7 @@ import {
   calculateQuickAdjustedColumnValue,
   calculateWeightedFinal,
   computeClassRanks,
+  computeSubjectRankMap,
   computeSubjectResultsForClass,
   DEFAULT_KATROL_FINAL,
   DEFAULT_KATROL_QUICK,
@@ -117,4 +118,33 @@ test('computeSubjectResultsForClass applies Katrol Final monotonically and build
   const desc = generateERaporDescription(stuB.name, baseSubject, sheet.gradesByStudent.b);
   assert.equal(desc.hasData, true);
   assert.match(desc.text, /operasi hitung pecahan/i);
+});
+
+test('computeSubjectRankMap ranks students per subject with ties and skips unscored students', () => {
+  const stuA = makeStudent('a', 'Siswa A');
+  const stuB = makeStudent('b', 'Siswa B');
+  const stuC = makeStudent('c', 'Siswa C');
+  const stuD = makeStudent('d', 'Siswa D');
+  const sheet: SubjectScoreSheet = {
+    subjectId: baseSubject.id,
+    gradesByStudent: {
+      a: { nh: [80, 80, null, null, null, null, null, null], asts: 80, asas: 80 },
+      b: { nh: [90, 90, null, null, null, null, null, null], asts: 90, asas: 90 },
+      c: { nh: [80, 80, null, null, null, null, null, null], asts: 80, asas: 80 },
+    },
+    katrolFinal: DEFAULT_KATROL_FINAL(75),
+    katrolQuick: DEFAULT_KATROL_QUICK(75),
+  };
+
+  const results = computeSubjectResultsForClass(
+    [stuA, stuB, stuC, stuD],
+    baseSubject,
+    sheet,
+    baseConfig
+  );
+  const rankMap = computeSubjectRankMap([stuA, stuB, stuC, stuD], results);
+  assert.equal(rankMap.get('b'), 1);
+  assert.equal(rankMap.get('a'), 2);
+  assert.equal(rankMap.get('c'), 2);
+  assert.equal(rankMap.get('d'), undefined);
 });

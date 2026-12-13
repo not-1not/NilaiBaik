@@ -177,6 +177,22 @@ export function computeClassRanks(
   return rankMap;
 }
 
+export function computeSubjectRankMap(
+  students: Student[],
+  results: Record<string, ComputedStudentSubjectResult>
+): Map<string, number> {
+  return computeClassRanks(
+    students.map((stu) => {
+      const score = results[stu.id]?.finalScore ?? null;
+      return {
+        id: stu.id,
+        avg: score ?? 0,
+        count: score !== null && !Number.isNaN(score) ? 1 : 0,
+      };
+    })
+  );
+}
+
 export function computeSubjectResultsForClass(
   students: Student[],
   subject: Subject,

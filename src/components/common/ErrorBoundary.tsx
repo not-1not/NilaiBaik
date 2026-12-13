@@ -40,22 +40,22 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center">
-            <div className="mx-auto w-12 h-12 rounded-xl bg-red-50 text-red-600 flex items-center justify-center mb-4">
+        <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#0B1120] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs p-8 text-center">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mb-4">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mb-2">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">
               Terjadi Gangguan Aplikasi
             </h1>
-            <p className="text-sm text-slate-600 mb-6 leading-relaxed">{friendly}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => {
                 this.setState({ hasError: false, message: '' });
                 window.location.reload();
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-4 h-4" />
               Muat Ulang Aplikasi

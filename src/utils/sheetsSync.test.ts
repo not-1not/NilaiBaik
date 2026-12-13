@@ -152,3 +152,40 @@ test('parseGoogleSheetsToClassBundle applies CRUD edits for school, students (ad
   );
   assert.ok(diff.scoresUpdated >= 7);
 });
+
+test('parseGoogleSheetsToClassBundle preserves reverse grading metadata and handles sparse student arrays', () => {
+  const bundle = createSeedClassBundle();
+  const mathSubj = bundle.subjects[0];
+  const firstStu = bundle.students[0];
+  bundle.scores[mathSubj.id] = {
+    ...bundle.scores[mathSubj.id],
+    reverseGrading: {
+      enabled: true,
+      manualCols: ['NH1', 'ASTS'],
+      defaultTarget: 84,
+    },
+    gradesByStudent: {
+      ...bundle.scores[mathSubj.id].gradesByStudent,
+      [firstStu.id]: {
+        ...bundle.scores[mathSubj.id].gradesByStudent[firstStu.id],
+        reverseTarget: 86,
+        reverseAutoCols: ['NH2', 'NH3', 'NH4', 'ASAS'],
+      },
+    },
+  };
+  // Simulate legacy/partial student missing optional array fields
+  (firstStu as unknown as { p5Dimensions?: string[] }).p5Dimensions = undefined;
+
+  const prepared = prepareFullDatabaseSheetData(bundle);
+  const rawTabs = prepared.tabs.map((t) => ({
+    title: t.title,
+    values: t.rows.map((r) => r.map((c) => String(c))),
+  }));
+
+  const diff = parseGoogleSheetsToClassBundle(bundle, rawTabs);
+  const syncedEntry = diff.updatedBundle.scores[mathSubj.id].gradesByStudent[firstStu.id];
+  assert.equal(syncedEntry.reverseTarget, 86);
+  assert.deepEqual(syncedEntry.reverseAutoCols, ['NH2', 'NH3', 'NH4', 'ASAS']);
+  assert.equal(diff.updatedBundle.scores[mathSubj.id].reverseGrading?.enabled, true);
+});
+

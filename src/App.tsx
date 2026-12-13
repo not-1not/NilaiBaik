@@ -23,6 +23,7 @@ import { TimerStopwatchView } from './components/modules/TimerStopwatchView';
 import { TurnPickerView } from './components/modules/TurnPickerView';
 import { createEmptyClassBundle, createSeedClassBundle } from './data/seedData';
 import { useClassroomTimers } from './hooks/useClassroomTimers';
+import { useTheme } from './hooks/useTheme';
 import { formatCountdownMs } from './utils/timerUtils';
 import {
   deleteClassFromCloudSQL,
@@ -82,6 +83,122 @@ function mergeClassBundles(lists: ClassBundle[][]): ClassBundle[] {
   return Array.from(byId.values());
 }
 
+function normalizeRestoredClassBundle(raw: unknown): ClassBundle | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<ClassBundle>;
+  if (!candidate.meta || typeof candidate.meta.id !== 'string' || !candidate.meta.id.trim()) {
+    return null;
+  }
+
+  const template = createEmptyClassBundle({
+    name: candidate.meta.name || 'Kelas',
+    phase:
+      candidate.meta.phase === 'Fase A' ||
+      candidate.meta.phase === 'Fase B' ||
+      candidate.meta.phase === 'Fase C'
+        ? candidate.meta.phase
+        : 'Fase C',
+    schoolName: candidate.meta.schoolIdentity?.schoolName,
+  });
+
+  const normalizedStudents: Student[] = Array.isArray(candidate.students)
+    ? candidate.students
+        .filter((s): s is Student => Boolean(s && typeof s.id === 'string' && s.id.trim()))
+        .map((s, idx) => ({
+          id: s.id,
+          orderIndex: typeof s.orderIndex === 'number' ? s.orderIndex : idx,
+          nis: String(s.nis ?? ''),
+          nisn: String(s.nisn ?? ''),
+          name: String(s.name || `Siswa ${idx + 1}`),
+          gender: s.gender === 'P' ? 'P' : 'L',
+          attendanceByMonth:
+            s.attendanceByMonth && typeof s.attendanceByMonth === 'object'
+              ? s.attendanceByMonth
+              : {},
+          p5Dimensions: Array.isArray(s.p5Dimensions) ? s.p5Dimensions : [],
+          positiveTags: Array.isArray(s.positiveTags) ? s.positiveTags : [],
+          improvementTags: Array.isArray(s.improvementTags) ? s.improvementTags : [],
+          homeroomNote: String(s.homeroomNote ?? ''),
+          ekskulRecords: Array.isArray(s.ekskulRecords) ? s.ekskulRecords : [],
+          achievements: Array.isArray(s.achievements) ? s.achievements : [],
+        }))
+    : [];
+
+  const normalizedSubjects: Subject[] = Array.isArray(candidate.subjects)
+    ? candidate.subjects
+        .filter((sub): sub is Subject => Boolean(sub && typeof sub.id === 'string' && sub.id.trim()))
+        .map((sub, idx) => {
+          const cols = Array.isArray(sub.nhColumns) ? sub.nhColumns.slice(0, 8) : [];
+          while (cols.length < 8) {
+            const cIdx = cols.length;
+            cols.push({
+              key: `NH${cIdx + 1}`,
+              label: cIdx < 4 ? `NH ${cIdx + 1}` : `Tugas ${cIdx + 1}`,
+              enabled: false,
+              tp: '',
+            });
+          }
+          return {
+            id: sub.id,
+            orderIndex: typeof sub.orderIndex === 'number' ? sub.orderIndex : idx,
+            name: String(sub.name || `Mapel ${idx + 1}`),
+            kktp: Number.isFinite(sub.kktp) ? Math.max(0, Math.min(100, sub.kktp)) : 75,
+            nhColumns: cols,
+          };
+        })
+    : [];
+
+  const normalizedScores: Record<string, SubjectScoreSheet> = {};
+  if (candidate.scores && typeof candidate.scores === 'object') {
+    for (const [subjId, sheet] of Object.entries(candidate.scores)) {
+      if (!sheet || typeof sheet !== 'object') continue;
+      const cleanGrades: SubjectScoreSheet['gradesByStudent'] = {};
+      for (const [stuId, entry] of Object.entries(sheet.gradesByStudent ?? {})) {
+        if (!entry || typeof entry !== 'object') continue;
+        const nhArr = Array.isArray(entry.nh) ? entry.nh.slice(0, 8) : [];
+        while (nhArr.length < 8) nhArr.push(null);
+        cleanGrades[stuId] = {
+          nh: nhArr.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)),
+          asts: typeof entry.asts === 'number' && Number.isFinite(entry.asts) ? entry.asts : null,
+          asas: typeof entry.asas === 'number' && Number.isFinite(entry.asas) ? entry.asas : null,
+          ...(entry.reverseTarget !== undefined ? { reverseTarget: entry.reverseTarget } : {}),
+          ...(Array.isArray(entry.reverseAutoCols)
+            ? { reverseAutoCols: entry.reverseAutoCols }
+            : {}),
+        };
+      }
+      normalizedScores[subjId] = {
+        ...sheet,
+        subjectId: sheet.subjectId || subjId,
+        gradesByStudent: cleanGrades,
+      };
+    }
+  }
+
+  return {
+    meta: {
+      ...template.meta,
+      ...candidate.meta,
+      schoolIdentity: {
+        ...template.meta.schoolIdentity,
+        ...(candidate.meta.schoolIdentity ?? {}),
+      },
+      classIdentity: {
+        ...template.meta.classIdentity,
+        ...(candidate.meta.classIdentity ?? {}),
+      },
+      gradingConfig: {
+        ...template.meta.gradingConfig,
+        ...(candidate.meta.gradingConfig ?? {}),
+      },
+      reminders: Array.isArray(candidate.meta.reminders) ? candidate.meta.reminders : [],
+    },
+    students: normalizedStudents,
+    subjects: normalizedSubjects,
+    scores: normalizedScores,
+  };
+}
+
 function NilaiBaikWorkspace() {
   const [classes, setClasses] = useState<ClassBundle[]>([]);
   const [activeClassId, setActiveClassId] = useState<string>('');
@@ -129,6 +246,7 @@ function NilaiBaikWorkspace() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const { theme, setTheme, toggleTheme } = useTheme();
   const timers = useClassroomTimers(notify);
   const activeTimerBadge = timers.countdownRunning
     ? formatCountdownMs(timers.countdownRemainingMs).formatted
@@ -527,13 +645,22 @@ function NilaiBaikWorkspace() {
   );
 
   const handleRestoreBackup = (payload: WorkspaceBackupPayload) => {
-    if (!payload.classes || payload.classes.length === 0) return;
-    setClasses(payload.classes);
-    const nextActive = payload.classes.some(
+    if (!Array.isArray(payload.classes) || payload.classes.length === 0) return;
+    const sanitizedClasses = payload.classes
+      .map((c) => normalizeRestoredClassBundle(c))
+      .filter((c): c is ClassBundle => c !== null);
+
+    if (sanitizedClasses.length === 0) {
+      notify('error', 'Format data kelas pada file backup tidak valid.');
+      return;
+    }
+
+    setClasses(sanitizedClasses);
+    const nextActive = sanitizedClasses.some(
       (c) => c.meta.id === payload.activeClassId
     )
       ? payload.activeClassId
-      : payload.classes[0].meta.id;
+      : sanitizedClasses[0].meta.id;
     setActiveClassId(nextActive);
 
     let nextTplStore = raporTemplates;
@@ -556,19 +683,19 @@ function NilaiBaikWorkspace() {
 
     if (user) {
       Promise.allSettled([
-        syncClassesToCloudSQL(payload.classes),
+        syncClassesToCloudSQL(sanitizedClasses),
         syncRaporTemplatesToCloudSQL(nextTplStore),
-        ...payload.classes.map((bundle) => syncClassBundleToFirestore(user.uid, bundle)),
+        ...sanitizedClasses.map((bundle) => syncClassBundleToFirestore(user.uid, bundle)),
       ]).catch((err) => console.error('Sync after restore failed:', err));
     }
   };
 
   if (!isLoaded || !activeClass) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="text-center space-y-2">
-          <div className="w-10 h-10 border-4 border-blue-700 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm font-semibold text-slate-700">
+      <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#0B1120] flex items-center justify-center p-6">
+        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs px-8 py-7 text-center space-y-3">
+          <div className="w-10 h-10 border-4 border-blue-700 dark:border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
             Memuat ruang kerja NILAIBAIK...
           </p>
         </div>
@@ -577,7 +704,7 @@ function NilaiBaikWorkspace() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#F4F6FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       <Sidebar
         activeModule={activeModule}
         onSelectModule={setActiveModule}
@@ -600,6 +727,8 @@ function NilaiBaikWorkspace() {
           isSyncing={isSyncing}
           isLoggingIn={isLoggingIn}
           timers={timers}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onNavigate={setActiveModule}
           onUpdateReminders={(reminders) =>
@@ -614,9 +743,9 @@ function NilaiBaikWorkspace() {
           onManualSync={handleManualSync}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-5 lg:p-6 max-w-[1440px] w-full mx-auto">
           {activeModule === 'dashboard' && (
-            <DashboardView activeClass={activeClass} onNavigate={setActiveModule} />
+            <DashboardView activeClass={activeClass} theme={theme} onNavigate={setActiveModule} />
           )}
           {activeModule === 'students' && (
             <StudentsView
@@ -687,7 +816,7 @@ function NilaiBaikWorkspace() {
           {activeModule === 'erapor' && (
             <ERaporView activeClass={activeClass} onNotify={notify} />
           )}
-          {activeModule === 'analysis' && <AnalysisView activeClass={activeClass} />}
+          {activeModule === 'analysis' && <AnalysisView activeClass={activeClass} theme={theme} />}
           {activeModule === 'attendance' && (
             <AttendanceView
               activeClass={activeClass}
@@ -738,6 +867,8 @@ function NilaiBaikWorkspace() {
               raporTemplates={raporTemplates}
               user={user}
               isSyncing={isSyncing}
+              theme={theme}
+              onSetTheme={setTheme}
               onUpdateClassMeta={(meta: ClassMetadata) =>
                 updateActiveClass((prev) => ({ ...prev, meta }))
               }

@@ -67,6 +67,15 @@ export function AttendanceView({
     );
   }, [activeClass.meta.id, activeClass.students]);
 
+  useEffect(() => {
+    if (!batchNotesPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBatchNotesPreview(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [batchNotesPreview]);
+
   const studentAverages = useMemo(() => {
     const map: Record<string, number | null> = {};
     if (activeClass.subjects.length === 0) return map;
@@ -95,12 +104,12 @@ export function AttendanceView({
 
   if (activeClass.students.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
-        <CalendarCheck2 className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-800">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 py-14 px-6 text-center shadow-xs">
+        <CalendarCheck2 className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">
           Belum Ada Data Siswa
         </h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Tambahkan siswa terlebih dahulu untuk mencatat ketidakhadiran dan karakter P5.
         </p>
       </div>
@@ -323,15 +332,15 @@ export function AttendanceView({
   return (
     <div className="space-y-6">
       {/* Sub-Tabs */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100/90 dark:bg-slate-800/90 rounded-xl self-start">
           <button
             type="button"
             onClick={() => setTab('attendance')}
-            className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
               tab === 'attendance'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Ketidakhadiran Per Bulan
@@ -339,10 +348,10 @@ export function AttendanceView({
           <button
             type="button"
             onClick={() => setTab('character')}
-            className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
               tab === 'character'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Karakter P5, Ekskul, Prestasi &amp; Catatan
@@ -351,14 +360,14 @@ export function AttendanceView({
 
         {tab === 'attendance' ? (
           <div className="flex items-center gap-2 shrink-0">
-            <label htmlFor="attendance-month-select" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+            <label htmlFor="attendance-month-select" className="text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
               Bulan:
             </label>
             <select
               id="attendance-month-select"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 bg-white"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               {semesterMonths.map((m) => (
                 <option key={m} value={m}>
@@ -373,7 +382,7 @@ export function AttendanceView({
               type="button"
               disabled={isBatchGenerating}
               onClick={handleBatchHomeroomAI}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-xs sm:text-sm font-semibold hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-blue-300 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs sm:text-sm font-semibold hover:bg-blue-100 dark:hover:bg-blue-950/80 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
             >
               {isBatchGenerating ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -385,7 +394,7 @@ export function AttendanceView({
             <button
               type="button"
               onClick={handleGenerateAllNotes}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 transition-colors whitespace-nowrap shrink-0"
             >
               <Sparkles className="w-4 h-4 text-blue-300" />
               Rangkai Semua (Template)
@@ -395,13 +404,13 @@ export function AttendanceView({
       </div>
 
       {tab === 'attendance' ? (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Rekap Ketidakhadiran · Bulan {selectedMonth}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Total semester dihitung otomatis dari seluruh bulan pada Semester{' '}
                 {activeClass.meta.schoolIdentity.semester}.
               </p>
@@ -410,19 +419,19 @@ export function AttendanceView({
 
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 w-12 text-center">No</th>
                   <th className="px-4 py-3">Nama Siswa</th>
                   <th className="px-3 py-3 text-center w-24">Sakit ({selectedMonth})</th>
                   <th className="px-3 py-3 text-center w-24">Izin ({selectedMonth})</th>
                   <th className="px-3 py-3 text-center w-24">Alpa ({selectedMonth})</th>
-                  <th className="px-4 py-3 text-center bg-blue-50/50 text-blue-800">
+                  <th className="px-4 py-3 text-center bg-blue-50/50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300">
                     Total Semester (S / I / A)
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {activeClass.students.map((stu, idx) => {
                   const rec = stu.attendanceByMonth[selectedMonth] ?? {
                     sakit: 0,
@@ -431,11 +440,11 @@ export function AttendanceView({
                   };
                   const totals = getStudentTotalAttendance(stu);
                   return (
-                    <tr key={stu.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 text-center text-slate-500 tabular-nums">
+                    <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                      <td className="px-4 py-2.5 text-center text-slate-500 dark:text-slate-400 tabular-nums">
                         {idx + 1}
                       </td>
-                      <td className="px-4 py-2.5 font-semibold text-slate-900">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
                         {stu.name}
                       </td>
                       {(['sakit', 'izin', 'alpa'] as const).map((field) => (
@@ -453,11 +462,11 @@ export function AttendanceView({
                                 parseInt(e.target.value || '0', 10)
                               )
                             }
-                            className="w-16 text-center font-mono text-sm rounded-md border border-slate-300 py-1 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            className="w-16 text-center font-mono text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 py-1 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                           />
                         </td>
                       ))}
-                      <td className="px-4 py-2.5 text-center font-mono text-xs font-bold text-slate-800 bg-blue-50/30 tabular-nums">
+                      <td className="px-4 py-2.5 text-center font-mono text-xs font-bold text-slate-800 dark:text-blue-200 bg-blue-50/30 dark:bg-blue-950/25 tabular-nums">
                         {totals.sakit} S · {totals.izin} I · {totals.alpa} A
                       </td>
                     </tr>
@@ -470,11 +479,11 @@ export function AttendanceView({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Student Selector List */}
-          <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs self-start">
-            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+          <div className="lg:col-span-4 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs self-start">
+            <div className="px-4 py-3 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
               Pilih Siswa ({activeClass.students.length})
             </div>
-            <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[540px] overflow-y-auto">
               {activeClass.students.map((stu, idx) => {
                 const isSelected = selectedStudent.id === stu.id;
                 const totals = getStudentTotalAttendance(stu);
@@ -484,13 +493,13 @@ export function AttendanceView({
                     type="button"
                     onClick={() => setSelectedStudentId(stu.id)}
                     className={`w-full px-4 py-3 text-left transition-colors ${
-                      isSelected ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                      isSelected ? 'bg-blue-50/80 dark:bg-blue-950/50' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    <div className="text-sm font-semibold text-slate-900">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {idx + 1}. {stu.name}
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                       P5: {stu.p5Dimensions.length} · Absen: {totals.sakit}S/{totals.izin}I/
                       {totals.alpa}A
                     </div>
@@ -501,13 +510,13 @@ export function AttendanceView({
           </div>
 
           {/* Character & Homeroom Note Builder */}
-          <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+          <div className="lg:col-span-8 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   {selectedStudent.name}
                 </h2>
-                <p className="text-xs text-slate-500 tabular-nums">
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   Rata-rata Akademik:{' '}
                   {studentAverages[selectedStudent.id] !== null &&
                   studentAverages[selectedStudent.id] !== undefined
@@ -524,16 +533,16 @@ export function AttendanceView({
                 <button
                   type="button"
                   onClick={() => handleGenerateOneNote(selectedStudent)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-blue-700" />
+                  <Sparkles className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
                   Rangkai Template
                 </button>
                 <button
                   type="button"
                   disabled={isPolishingAi}
                   onClick={() => handlePolishNoteWithAi(selectedStudent)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Wand2 className="w-3.5 h-3.5" />
                   {isPolishingAi ? 'Memoles AI...' : 'Poles Catatan AI'}
@@ -543,7 +552,7 @@ export function AttendanceView({
 
             {/* P5 Dimensions */}
             <div>
-              <h3 className="text-xs font-bold text-slate-700 mb-2">
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
                 Dimensi Profil Pelajar Pancasila (P5) yang Menonjol
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -556,10 +565,10 @@ export function AttendanceView({
                       onClick={() =>
                         toggleStudentListTag(selectedStudent.id, 'p5Dimensions', dim)
                       }
-                      className={`px-3 py-2 rounded-lg border text-xs font-medium text-left transition-colors ${
+                      className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition-colors ${
                         checked
-                          ? 'bg-blue-50 border-blue-700 text-blue-900 font-semibold'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-700 dark:border-blue-500 text-blue-900 dark:text-blue-200 font-semibold'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       {dim}
@@ -571,7 +580,7 @@ export function AttendanceView({
 
             {/* Positive Attitude Tags */}
             <div>
-              <h3 className="text-xs font-bold text-slate-700 mb-2">
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
                 Tag Sikap Positif
               </h3>
               <div className="flex flex-wrap gap-2">
@@ -584,10 +593,10 @@ export function AttendanceView({
                       onClick={() =>
                         toggleStudentListTag(selectedStudent.id, 'positiveTags', tag)
                       }
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
                         active
-                          ? 'bg-emerald-700 border-emerald-700 text-white'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                          ? 'bg-emerald-700 dark:bg-emerald-600 border-emerald-700 dark:border-emerald-600 text-white'
+                          : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       {tag}
@@ -599,7 +608,7 @@ export function AttendanceView({
 
             {/* Improvement Area Tags */}
             <div>
-              <h3 className="text-xs font-bold text-slate-700 mb-2">
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">
                 Area Peningkatan / Pendampingan
               </h3>
               <div className="flex flex-wrap gap-2">
@@ -612,10 +621,10 @@ export function AttendanceView({
                       onClick={() =>
                         toggleStudentListTag(selectedStudent.id, 'improvementTags', tag)
                       }
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
                         active
                           ? 'bg-amber-600 border-amber-600 text-white'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                          : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       {tag}
@@ -626,14 +635,14 @@ export function AttendanceView({
             </div>
 
             {/* Individual Student Ekstrakurikuler Editor */}
-            <div className="pt-2 border-t border-slate-100 space-y-3">
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <Award className="w-3.5 h-3.5 text-blue-700" />
+                  <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
                     Ekstrakurikuler Khusus Siswa (Menggantikan Default Template Rapor)
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Jika kosong, cetak rapor otomatis memakai daftar ekskul bawaan template.
                   </p>
                 </div>
@@ -648,7 +657,7 @@ export function AttendanceView({
                       },
                     ])
                   }
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tambah Ekskul
@@ -672,7 +681,7 @@ export function AttendanceView({
                           next[idx] = { ...next[idx], name: e.target.value };
                           updateStudentEkskul(selectedStudent.id, next);
                         }}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
+                        className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                       <input
                         type="text"
@@ -684,7 +693,7 @@ export function AttendanceView({
                           next[idx] = { ...next[idx], description: e.target.value };
                           updateStudentEkskul(selectedStudent.id, next);
                         }}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                       <button
                         type="button"
@@ -697,7 +706,7 @@ export function AttendanceView({
                           )
                         }
                         aria-label={`Hapus Ekskul ${idx + 1}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -708,9 +717,9 @@ export function AttendanceView({
             </div>
 
             {/* Individual Student Prestasi Editor */}
-            <div className="pt-2 border-t border-slate-100 space-y-2.5">
-              <h3 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <Trophy className="w-3.5 h-3.5 text-amber-600" />
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 Catatan Prestasi Siswa (Opsional, Muncul di Rapor)
               </h3>
               <div className="flex gap-2">
@@ -732,7 +741,7 @@ export function AttendanceView({
                   }}
                   placeholder="Contoh: Juara 1 Lomba Cerdas Cermat Tingkat Kecamatan"
                   aria-label="Tambah prestasi siswa"
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs sm:text-sm"
+                  className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 px-3 py-1.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 <button
                   type="button"
@@ -745,7 +754,7 @@ export function AttendanceView({
                     ]);
                     setNewAchievement('');
                   }}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tambah
@@ -756,7 +765,7 @@ export function AttendanceView({
                   {(selectedStudent.achievements || []).map((ach, idx) => (
                     <div
                       key={`${ach}-${idx}`}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50/50 border border-amber-200/80 text-xs text-slate-800"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/50 text-xs text-slate-800 dark:text-amber-100"
                     >
                       <span>
                         {idx + 1}. {ach}
@@ -772,7 +781,7 @@ export function AttendanceView({
                           )
                         }
                         aria-label={`Hapus prestasi ${idx + 1}`}
-                        className="text-slate-400 hover:text-red-600 p-0.5"
+                        className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 p-0.5"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -783,9 +792,9 @@ export function AttendanceView({
             </div>
 
             {/* Homeroom Note Editor */}
-            <div className="pt-2 border-t border-slate-100">
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between mb-2">
-                <label htmlFor="homeroom-note-textarea" className="text-xs font-bold text-slate-700">
+                <label htmlFor="homeroom-note-textarea" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Catatan Wali Kelas (Tampil di Rapor Resmi &amp; Bayangan)
                 </label>
                 <button
@@ -797,12 +806,16 @@ export function AttendanceView({
                         selectedStudent,
                         studentAverages[selectedStudent.id] ?? null
                       );
-                    await navigator.clipboard.writeText(text);
-                    setCopiedNote(true);
-                    setTimeout(() => setCopiedNote(false), 1800);
-                    onNotify('success', 'Catatan wali kelas disalin.');
+                    try {
+                      await navigator.clipboard.writeText(text);
+                      setCopiedNote(true);
+                      setTimeout(() => setCopiedNote(false), 1800);
+                      onNotify('success', 'Catatan wali kelas disalin.');
+                    } catch {
+                      onNotify('error', 'Gagal menyalin ke clipboard browser.');
+                    }
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap shrink-0"
                 >
                   {copiedNote ? (
                     <>
@@ -823,7 +836,7 @@ export function AttendanceView({
                   updateHomeroomNote(selectedStudent.id, e.target.value)
                 }
                 placeholder="Klik 'Rangkai Template' atau 'Poles Catatan AI' atau ketik catatan wali kelas di sini..."
-                className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
           </div>
@@ -833,22 +846,26 @@ export function AttendanceView({
       {/* Batch Homeroom Notes AI Modal */}
       {batchNotesPreview && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] no-print"
           role="dialog"
           aria-modal="true"
           aria-labelledby="homeroom-batch-modal-title"
+          onClick={() => setBatchNotesPreview(null)}
         >
-          <div className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div
+            className="w-full max-w-3xl bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div>
                 <h3
                   id="homeroom-batch-modal-title"
-                  className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2"
+                  className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"
                 >
-                  <Sparkles className="w-5 h-5 text-blue-700" />
+                  <Sparkles className="w-5 h-5 text-blue-700 dark:text-blue-400" />
                   Pratinjau AI Batch Catatan Wali Kelas · {activeClass.meta.name}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Tinjau atau ubah catatan hasil AI sebelum diterapkan ke profil masing-masing siswa.
                 </p>
               </div>
@@ -856,7 +873,7 @@ export function AttendanceView({
                 type="button"
                 onClick={() => setBatchNotesPreview(null)}
                 aria-label="Tutup pratinjau batch catatan"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -866,9 +883,9 @@ export function AttendanceView({
               {batchNotesPreview.map((row, idx) => (
                 <div
                   key={row.studentId}
-                  className="rounded-xl border border-slate-200 p-3.5 space-y-2 bg-slate-50/50"
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 bg-[#F8FAFC] dark:bg-[#17223B]"
                 >
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={row.selected}
@@ -881,7 +898,7 @@ export function AttendanceView({
                             : prev
                         )
                       }
-                      className="w-4 h-4 rounded border-slate-300 text-blue-700"
+                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700"
                     />
                     <span>
                       {idx + 1}. {row.studentName}
@@ -899,24 +916,24 @@ export function AttendanceView({
                           : prev
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               ))}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setBatchNotesPreview(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleApplyBatchNotes}
-                className="px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800"
+                className="px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 Terapkan ({batchNotesPreview.filter((r) => r.selected).length} Siswa)
               </button>

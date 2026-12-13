@@ -34,6 +34,15 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
     setPolishedMap({});
   }, [activeClass.meta.id, activeClass.subjects]);
 
+  useEffect(() => {
+    if (!batchPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBatchPreview(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [batchPreview]);
+
   const subject =
     activeClass.subjects.find((s) => s.id === selectedSubjectId) ??
     activeClass.subjects[0] ??
@@ -51,12 +60,12 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
 
   if (!subject || activeClass.students.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
-        <FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-800">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs py-14 px-6 text-center">
+        <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">
           Belum Ada Deskripsi e-Rapor
         </h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Tambahkan siswa, mata pelajaran, Tujuan Pembelajaran (TP), dan nilai NH terlebih dahulu.
         </p>
       </div>
@@ -230,17 +239,17 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
   return (
     <div className="space-y-5">
       {/* Subject Selector + Search + Bulk Actions */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {activeClass.subjects.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setSelectedSubjectId(s.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 s.id === subject.id
-                  ? 'bg-blue-700 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-[#0F172A] dark:bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700'
               }`}
             >
               {s.name}
@@ -257,7 +266,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari siswa..."
               aria-label="Cari siswa e-Rapor"
-              className="pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs sm:text-sm w-44 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 w-44 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
@@ -265,7 +274,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
             type="button"
             disabled={isBatchGenerating}
             onClick={handleBatchGenerateAI}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-xs sm:text-sm font-semibold hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-xs sm:text-sm font-semibold hover:bg-blue-100 dark:hover:bg-blue-950/80 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
           >
             {isBatchGenerating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -278,7 +287,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
           <button
             type="button"
             onClick={copyAllDescriptions}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 transition-colors whitespace-nowrap shrink-0"
           >
             {copiedId === 'ALL' ? (
               <Check className="w-4 h-4 text-emerald-400" />
@@ -291,24 +300,24 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
       </div>
 
       {/* Descriptions List */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+        <div className="px-5 py-3.5 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Deskripsi Capaian Kompetensi · {subject.name}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Dirangkai otomatis dari nilai NH tertinggi dan terendah terhadap Tujuan Pembelajaran (TP), dan dapat dipoles dengan AI.
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-600 tabular-nums">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
             KKTP {subject.kktp}
           </span>
         </div>
 
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
           {filteredStudents.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500">
+            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
               Tidak ada siswa yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
             </div>
           ) : (
@@ -328,57 +337,57 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
               return (
                 <div
                   key={stu.id}
-                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50/60"
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
                 >
                   <div className="flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-slate-400 font-mono tabular-nums">
+                      <span className="text-slate-400 dark:text-slate-500 font-mono tabular-nums">
                         {idx + 1}.
                       </span>
-                      <span className="text-sm font-bold text-slate-900">
+                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {stu.name}
                       </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                      <span className="text-slate-400 dark:text-slate-500">·</span>
+                      <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
                         Nilai Akhir: {formatScoreDisplay(res?.finalScore ?? null, rounding)}
                       </span>
-                      <span className="text-slate-400">·</span>
+                      <span className="text-slate-400 dark:text-slate-500">·</span>
                       <span
                         className={`font-semibold ${
                           res?.predikat === 'D'
-                            ? 'text-red-700'
+                            ? 'text-red-700 dark:text-red-400'
                             : res?.predikat === 'A'
-                            ? 'text-blue-700'
-                            : 'text-emerald-700'
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
                         Predikat {res?.predikat ?? '-'}
                       </span>
                       {polishedMap[customKey] && (
                         <>
-                          <span className="text-slate-400">·</span>
-                          <span className="text-blue-700 font-semibold">
+                          <span className="text-slate-400 dark:text-slate-500">·</span>
+                          <span className="text-blue-700 dark:text-blue-400 font-semibold">
                             Dipoles AI
                           </span>
                         </>
                       )}
                     </div>
 
-                    <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-lg px-3.5 py-2.5">
+                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-700 rounded-xl px-3.5 py-2.5">
                       {displayText}
                     </p>
 
                     {desc.hasData && (
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                         {desc.highestTp && (
                           <span>
-                            <strong className="text-emerald-700">Tertinggi:</strong>{' '}
+                            <strong className="text-emerald-700 dark:text-emerald-400">Tertinggi:</strong>{' '}
                             {desc.highestTp}
                           </span>
                         )}
                         {desc.lowestTp && (
                           <span>
-                            <strong className="text-amber-700">Perlu Penguatan:</strong>{' '}
+                            <strong className="text-amber-700 dark:text-amber-300">Perlu Penguatan:</strong>{' '}
                             {desc.lowestTp}
                           </span>
                         )}
@@ -400,7 +409,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                           res?.finalScore ?? null
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 dark:border-blue-800/70 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-950/80 disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       {isPolishing ? 'Memoles...' : 'Poles AI'}
@@ -409,11 +418,11 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                     <button
                       type="button"
                       onClick={() => copyText(stu.id, displayText)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
                     >
                       {copiedId === stu.id ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                           Tersalin
                         </>
                       ) : (
@@ -434,22 +443,26 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
       {/* Batch AI Preview & Apply Modal */}
       {batchPreview && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] no-print"
           role="dialog"
           aria-modal="true"
           aria-labelledby="erapor-batch-modal-title"
+          onClick={() => setBatchPreview(null)}
         >
-          <div className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div
+            className="w-full max-w-3xl bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div>
                 <h3
                   id="erapor-batch-modal-title"
-                  className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2"
+                  className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"
                 >
-                  <Sparkles className="w-5 h-5 text-blue-700" />
+                  <Sparkles className="w-5 h-5 text-blue-700 dark:text-blue-400" />
                   Pratinjau AI Batch e-Rapor · {subject.name}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Periksa atau sunting hasil deskripsi sebelum diterapkan ke daftar siswa.
                 </p>
               </div>
@@ -457,7 +470,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                 type="button"
                 onClick={() => setBatchPreview(null)}
                 aria-label="Tutup pratinjau AI batch"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -467,9 +480,9 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
               {batchPreview.map((row, idx) => (
                 <div
                   key={row.studentId}
-                  className="rounded-xl border border-slate-200 p-3.5 space-y-2 bg-slate-50/50"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2 bg-[#F8FAFC] dark:bg-[#17223B]"
                 >
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={row.selected}
@@ -482,7 +495,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                             : prev
                         )
                       }
-                      className="w-4 h-4 rounded border-slate-300 text-blue-700"
+                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700"
                     />
                     <span>
                       {idx + 1}. {row.studentName}
@@ -500,24 +513,24 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                           : prev
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               ))}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+            <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setBatchPreview(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleApplyBatchPreview}
-                className="px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800"
+                className="px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 Terapkan ({batchPreview.filter((r) => r.selected).length} Siswa)
               </button>

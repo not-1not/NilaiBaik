@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
+  ArrowUpDown,
+  Award,
+  BookOpen,
   Eraser,
   ExternalLink,
   FileSpreadsheet,
@@ -9,6 +12,7 @@ import {
   Info,
   SlidersHorizontal,
   Sparkles,
+  Trophy,
   Wand2,
 } from 'lucide-react';
 import { getWorkspaceAccessToken } from '../../services/firebase';
@@ -25,6 +29,8 @@ import type {
   SubjectScoreSheet,
 } from '../../types/nilai';
 import {
+  computeClassRanks,
+  computeSubjectRankMap,
   computeSubjectResultsForClass,
   DEFAULT_KATROL_FINAL,
   DEFAULT_KATROL_QUICK,
@@ -86,6 +92,9 @@ export function GradesView({
     title: string;
     diff: SheetSyncDiffSummary;
   } | null>(null);
+
+  // Rapot card sorting & rank badge visibility
+  const [rapotSortMode, setRapotSortMode] = useState<'order' | 'rank'>('order');
 
   const cellRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const targetRefs = useRef<Record<number, HTMLInputElement | null>>({});
@@ -158,6 +167,12 @@ export function GradesView({
     return cols;
   }, [enabledNhIndices]);
 
+  useEffect(() => {
+    if (!editableCols.some((c) => c.key === batchTargetCol)) {
+      setBatchTargetCol('asts');
+    }
+  }, [editableCols, batchTargetCol]);
+
   const computedResults = useMemo(() => {
     if (!subject) return {};
     return computeSubjectResultsForClass(
@@ -167,6 +182,99 @@ export function GradesView({
       activeClass.meta.gradingConfig
     );
   }, [activeClass.students, activeClass.meta.gradingConfig, subject, sheet]);
+
+  const activeSubjectRankMap = useMemo(() => {
+    if (!subject) return new Map<string, number>();
+    return computeSubjectRankMap(activeClass.students, computedResults);
+  }, [activeClass.students, computedResults, subject]);
+
+  const rapotSummary = useMemo(() => {
+    const subjects = activeClass.subjects;
+    const students = activeClass.students;
+    const config = activeClass.meta.gradingConfig;
+
+    const perSubject = subjects.map((subj) => {
+      const results = computeSubjectResultsForClass(
+        students,
+        subj,
+        activeClass.scores[subj.id],
+        config
+      );
+      const ranks = computeSubjectRankMap(students, results);
+      return { subject: subj, results, ranks };
+    });
+
+    const studentRows = students.map((stu, idx) => {
+      let total = 0;
+      let scoredCount = 0;
+      const bySubject: Record<
+        string,
+        {
+          finalScore: number | null;
+          rank: number | undefined;
+          tuntas: boolean | null;
+          predikat: string;
+        }
+      > = {};
+
+      for (const item of perSubject) {
+        const res = item.results[stu.id];
+        const finalScore = res?.finalScore ?? null;
+        if (finalScore !== null) {
+          total += finalScore;
+          scoredCount++;
+        }
+        bySubject[item.subject.id] = {
+          finalScore,
+          rank: item.ranks.get(stu.id),
+          tuntas: res?.tuntas ?? null,
+          predikat: res?.predikat ?? '-',
+        };
+      }
+
+      const avg = scoredCount > 0 ? total / scoredCount : 0;
+      return {
+        student: stu,
+        orderNo: idx + 1,
+        bySubject,
+        total,
+        avg,
+        scoredCount,
+      };
+    });
+
+    const rapotRankMap = computeClassRanks(
+      studentRows.map((r) => ({
+        id: r.student.id,
+        avg: r.avg,
+        count: r.scoredCount,
+      }))
+    );
+
+    const rowsWithRank = studentRows.map((r) => ({
+      ...r,
+      rapotRank: rapotRankMap.get(r.student.id),
+    }));
+
+    const scoredAvgs = rowsWithRank
+      .filter((r) => r.scoredCount > 0)
+      .map((r) => r.avg);
+    const classAvg =
+      scoredAvgs.length > 0
+        ? scoredAvgs.reduce((acc, v) => acc + v, 0) / scoredAvgs.length
+        : null;
+
+    return {
+      rows: rowsWithRank,
+      rankedCount: scoredAvgs.length,
+      classAvg,
+    };
+  }, [
+    activeClass.subjects,
+    activeClass.students,
+    activeClass.scores,
+    activeClass.meta.gradingConfig,
+  ]);
 
   const reverseDiagnostics = useMemo(() => {
     const byStudent: Record<string, ReverseSolveResult> = {};
@@ -220,12 +328,12 @@ export function GradesView({
 
   if (!subject || activeClass.students.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
-        <Info className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-800">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 py-14 px-6 text-center shadow-xs">
+        <Info className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">
           Siapkan Data Siswa & Mata Pelajaran
         </h2>
-        <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
           Pengolahan nilai membutuhkan minimal 1 siswa dan 1 mata pelajaran di kelas{' '}
           {activeClass.meta.name}.
         </p>
@@ -873,10 +981,24 @@ export function GradesView({
     );
   };
 
+  const sortedRapotRows =
+    rapotSortMode === 'rank'
+      ? [...rapotSummary.rows].sort((a, b) => {
+          if (a.rapotRank !== undefined && b.rapotRank !== undefined) {
+            if (a.rapotRank !== b.rapotRank) return a.rapotRank - b.rapotRank;
+          } else if (a.rapotRank !== undefined) {
+            return -1;
+          } else if (b.rapotRank !== undefined) {
+            return 1;
+          }
+          return a.orderNo - b.orderNo;
+        })
+      : rapotSummary.rows;
+
   return (
     <div className="space-y-4">
       {/* Subject Selector & Backup / Import Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {activeClass.subjects.map((s) => (
             <button
@@ -886,10 +1008,10 @@ export function GradesView({
                 setSelectedSubjectId(s.id);
                 setEditingCell(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 s.id === subject.id
-                  ? 'bg-blue-700 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-[#0F172A] dark:bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
               }`}
             >
               {s.name}
@@ -897,9 +1019,9 @@ export function GradesView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 tabular-nums shrink-0">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums shrink-0">
           <span className="whitespace-nowrap">
-            KKTP <strong className="text-slate-900">{subject.kktp}</strong>
+            KKTP <strong className="text-slate-900 dark:text-slate-100">{subject.kktp}</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span className="whitespace-nowrap">
@@ -910,7 +1032,7 @@ export function GradesView({
           {isKatrolAny && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="font-semibold text-blue-700 whitespace-nowrap">Katrol Aktif</span>
+              <span className="font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap">Katrol Aktif</span>
             </>
           )}
           <button
@@ -918,10 +1040,10 @@ export function GradesView({
             role="switch"
             aria-checked={reverseConfig.enabled}
             onClick={handleToggleReverseGrading}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               reverseConfig.enabled
-                ? 'bg-indigo-700 border-indigo-700 text-white hover:bg-indigo-800'
-                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                ? 'bg-blue-700 border-blue-700 text-white hover:bg-blue-800 dark:bg-blue-600 dark:border-blue-600 dark:hover:bg-blue-500'
+                : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -930,16 +1052,16 @@ export function GradesView({
           <button
             type="button"
             onClick={() => setShowExcelScoreModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
           >
-            <FileUp className="w-3.5 h-3.5 text-blue-700" />
+            <FileUp className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
             Impor Excel
           </button>
           <button
             type="button"
             disabled={isSheetBusy}
             onClick={() => setShowSheetBackupConfirm(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Backup Google Sheets
@@ -948,14 +1070,14 @@ export function GradesView({
       </div>
 
       {reverseConfig.enabled && (
-        <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-4 space-y-3">
+        <div className="bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/70 rounded-2xl p-4 shadow-xs space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-indigo-700 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
                 Mode Perhitungan Nilai Terbalik Aktif
               </h3>
-              <p className="text-xs text-indigo-900/80 mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                 Pilih komponen yang diisi manual, lalu tentukan <strong>Target Rapor</strong> per siswa atau secara massal. Komponen lain dihitung otomatis secara merata dengan variasi wajar.
               </p>
             </div>
@@ -963,7 +1085,7 @@ export function GradesView({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <label
                 htmlFor="reverse-batch-target"
-                className="text-xs font-semibold text-indigo-950 whitespace-nowrap"
+                className="text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap"
               >
                 Target Massal:
               </label>
@@ -973,21 +1095,21 @@ export function GradesView({
                 inputMode="decimal"
                 value={batchReverseTargetInput}
                 onChange={(e) => setBatchReverseTargetInput(e.target.value)}
-                className="w-20 rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-mono text-center font-semibold text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                className="w-20 rounded-xl border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-center font-semibold text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <button
                 type="button"
                 onClick={handleApplyBatchTarget}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-xs font-semibold hover:bg-indigo-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
               >
                 Terapkan ke Semua Siswa
               </button>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-indigo-200/70">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-sky-200/80 dark:border-sky-800/60">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-indigo-950 mr-1 whitespace-nowrap">
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 mr-1 whitespace-nowrap">
                 Komponen Manual:
               </span>
               {editableCols.map((colDef) => {
@@ -1001,8 +1123,8 @@ export function GradesView({
                     onClick={() => handleToggleManualCol(colDef.assessmentKey)}
                     className={`px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       isManual
-                        ? 'bg-slate-900 border-slate-900 text-white'
-                        : 'bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
+                        ? 'bg-[#0F172A] dark:bg-slate-700 border-[#0F172A] dark:border-slate-500 text-white'
+                        : 'bg-white dark:bg-slate-900 border-sky-300 dark:border-sky-700 text-blue-800 dark:text-sky-300 hover:bg-sky-100/70 dark:hover:bg-sky-900/50'
                     }`}
                     title={
                       isManual
@@ -1016,13 +1138,13 @@ export function GradesView({
               })}
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] text-indigo-900/85 tabular-nums shrink-0">
+            <div className="flex items-center gap-3 text-[11px] text-slate-700 dark:text-slate-300 tabular-nums shrink-0">
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span className="inline-block w-3 h-3 rounded bg-indigo-100 border border-indigo-300" />
+                <span className="inline-block w-3 h-3 rounded bg-sky-100 dark:bg-sky-900/80 border border-sky-300 dark:border-sky-600" />
                 Otomatis
               </span>
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span className="inline-block w-3 h-3 rounded bg-white border border-slate-300" />
+                <span className="inline-block w-3 h-3 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600" />
                 Manual
               </span>
             </div>
@@ -1034,32 +1156,32 @@ export function GradesView({
             isKatrolAny) && (
             <div className="flex flex-col gap-1.5 pt-1 text-xs">
               {reverseDiagnostics.unachievableCount > 0 && (
-                <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950 font-medium">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-amber-950 dark:text-amber-200 font-medium">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span>
                     <strong>Peringatan:</strong> {reverseDiagnostics.unachievableCount} siswa memiliki target nilai yang tidak dapat dicapai dengan nilai manual saat ini (nilai otomatis dibatasi pada rentang 0–100).
                   </span>
                 </div>
               )}
               {reverseDiagnostics.missingManualCount > 0 && (
-                <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-white/80 px-3 py-2 text-slate-700">
-                  <Info className="w-4 h-4 text-blue-700 shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-white/90 dark:bg-slate-900/80 px-3 py-2 text-slate-700 dark:text-slate-300">
+                  <Info className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
                   <span>
                     {reverseDiagnostics.missingManualCount} siswa menunggu pengisian seluruh komponen manual sebelum komponen otomatis dihitung.
                   </span>
                 </div>
               )}
               {reverseDiagnostics.noAutoCount > 0 && (
-                <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-amber-950 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span>
                     Semua komponen saat ini dipilih sebagai Manual. Sisakan minimal 1 komponen Otomatis agar sistem dapat menghitung nilai.
                   </span>
                 </div>
               )}
               {isKatrolAny && (
-                <div className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-white/80 px-3 py-2 text-indigo-900">
-                  <Info className="w-4 h-4 text-indigo-700 shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-white/90 dark:bg-slate-900/80 px-3 py-2 text-slate-700 dark:text-slate-300">
+                  <Info className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
                   <span>
                     Katrol nilai aktif pada mapel ini: Nilai Terbalik menargetkan nilai akhir murni sebelum penyesuaian katrol.
                   </span>
@@ -1071,7 +1193,7 @@ export function GradesView({
       )}
 
       {createdSheet && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-emerald-950">
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-emerald-950 dark:text-emerald-200">
           <span>
             Google Sheets aktif: <strong>{createdSheet.title}</strong> (input/edit nilai di Sheets lalu tarik kembali ke sini).
           </span>
@@ -1080,7 +1202,7 @@ export function GradesView({
               href={createdSheet.spreadsheetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold hover:bg-emerald-100/60"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 whitespace-nowrap shrink-0"
             >
               Buka Google Sheets <ExternalLink className="w-3.5 h-3.5" />
             </a>
@@ -1088,7 +1210,7 @@ export function GradesView({
               type="button"
               disabled={isSheetBusy}
               onClick={handlePreviewPullFromCreatedSheet}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <ArrowDownToLine className="w-3.5 h-3.5" />
               Tarik Edit dari Sheets
@@ -1098,9 +1220,9 @@ export function GradesView({
       )}
 
       {/* Quick Column Tools & Helper Banner */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="text-xs text-slate-600">
-          Navigasi panah / <span className="font-semibold text-slate-800">Enter</span> seperti spreadsheet · Mendukung desimal (<span className="font-mono">85.5</span>) &amp; tempel massal dari Excel.
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-3.5 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="text-xs text-slate-600 dark:text-slate-400">
+          Navigasi panah / <span className="font-semibold text-slate-800 dark:text-slate-200">Enter</span> seperti spreadsheet · Mendukung desimal (<span className="font-mono">85.5</span>) &amp; tempel massal dari Excel.
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1111,7 +1233,7 @@ export function GradesView({
             id="batch-col-select"
             value={batchTargetCol}
             onChange={(e) => setBatchTargetCol(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             {editableCols.map((c) => (
               <option key={c.key} value={c.key}>
@@ -1126,13 +1248,13 @@ export function GradesView({
             value={batchFillScore}
             onChange={(e) => setBatchFillScore(e.target.value)}
             aria-label="Nilai isi cepat kolom"
-            className="w-16 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-center tabular-nums"
+            className="w-16 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-center text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
 
           <button
             type="button"
             onClick={handleBatchFillEmpty}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F172A] dark:bg-blue-600 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
           >
             <Wand2 className="w-3.5 h-3.5" />
             Isi Sel Kosong
@@ -1141,7 +1263,7 @@ export function GradesView({
           <button
             type="button"
             onClick={() => setShowBatchClearConfirm(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800/70 transition-colors whitespace-nowrap shrink-0"
           >
             <Eraser className="w-3.5 h-3.5" />
             Kosongkan Kolom
@@ -1150,15 +1272,15 @@ export function GradesView({
       </div>
 
       {/* Spreadsheet Grade Grid */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-xs sm:text-sm text-left border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+            <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
               <tr>
-                <th className="px-2.5 py-3 w-11 text-center border-r border-slate-200">
+                <th className="px-2.5 py-3 w-11 text-center border-r border-slate-200 dark:border-slate-800">
                   No
                 </th>
-                <th className="px-3 py-3 min-w-[200px] sticky left-0 bg-slate-50 z-20 border-r border-slate-200">
+                <th className="px-3 py-3 min-w-[200px] sticky left-0 bg-[#F8FAFC] dark:bg-[#17223B] z-20 border-r border-slate-200 dark:border-slate-800">
                   Nama Siswa
                 </th>
                 {enabledNhIndices.map(({ col }) => {
@@ -1167,16 +1289,16 @@ export function GradesView({
                   return (
                     <th
                       key={col.key}
-                      className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200"
+                      className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200 dark:border-slate-800"
                       title={col.tp || col.label}
                     >
-                      <div className="font-bold text-slate-800">{col.label}</div>
-                      <div className="text-[11px] font-normal text-slate-400">
+                      <div className="font-bold text-slate-800 dark:text-slate-100">{col.label}</div>
+                      <div className="text-[11px] font-normal text-slate-400 dark:text-slate-400">
                         {col.key}
                         {reverseConfig.enabled && (
                           <span
                             className={`ml-1 font-semibold ${
-                              isManual ? 'text-slate-600' : 'text-indigo-700'
+                              isManual ? 'text-slate-600 dark:text-slate-300' : 'text-blue-700 dark:text-sky-400'
                             }`}
                           >
                             · {isManual ? 'M' : 'Auto'}
@@ -1186,31 +1308,31 @@ export function GradesView({
                     </th>
                   );
                 })}
-                <th className="px-2.5 py-3 min-w-[80px] text-center bg-slate-100/80 border-r border-slate-200">
+                <th className="px-2.5 py-3 min-w-[80px] text-center bg-slate-100/80 dark:bg-slate-800/80 border-r border-slate-200 dark:border-slate-800">
                   Rata NH
                 </th>
-                <th className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200">
+                <th className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200 dark:border-slate-800">
                   <div>ASTS</div>
                   {reverseConfig.enabled && (
                     <div
                       className={`text-[10px] font-semibold ${
                         reverseConfig.manualCols.includes('ASTS')
-                          ? 'text-slate-600'
-                          : 'text-indigo-700'
+                          ? 'text-slate-600 dark:text-slate-300'
+                          : 'text-blue-700 dark:text-sky-400'
                       }`}
                     >
                       {reverseConfig.manualCols.includes('ASTS') ? 'Manual' : 'Otomatis'}
                     </div>
                   )}
                 </th>
-                <th className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200">
+                <th className="px-2 py-3 min-w-[82px] text-center border-r border-slate-200 dark:border-slate-800">
                   <div>ASAS</div>
                   {reverseConfig.enabled && (
                     <div
                       className={`text-[10px] font-semibold ${
                         reverseConfig.manualCols.includes('ASAS')
-                          ? 'text-slate-600'
-                          : 'text-indigo-700'
+                          ? 'text-slate-600 dark:text-slate-300'
+                          : 'text-blue-700 dark:text-sky-400'
                       }`}
                     >
                       {reverseConfig.manualCols.includes('ASAS') ? 'Manual' : 'Otomatis'}
@@ -1218,23 +1340,27 @@ export function GradesView({
                   )}
                 </th>
                 {reverseConfig.enabled && (
-                  <th className="px-2.5 py-3 min-w-[96px] text-center bg-indigo-50/80 text-indigo-950 border-r border-slate-200">
+                  <th className="px-2.5 py-3 min-w-[96px] text-center bg-sky-100/70 dark:bg-sky-950/60 text-slate-900 dark:text-sky-100 border-r border-slate-200 dark:border-slate-800">
                     <div>Target Rapor</div>
-                    <div className="text-[10px] font-normal text-indigo-700">
+                    <div className="text-[10px] font-normal text-blue-700 dark:text-sky-400">
                       0–100
                     </div>
                   </th>
                 )}
-                <th className="px-3 py-3 min-w-[96px] text-center bg-blue-50/70 text-blue-900 border-r border-slate-200">
+                <th className="px-3 py-3 min-w-[96px] text-center bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 border-r border-slate-200 dark:border-slate-800">
                   Nilai Akhir
+                </th>
+                <th className="px-2.5 py-3 min-w-[84px] text-center bg-amber-50/60 dark:bg-amber-950/35 text-amber-900 dark:text-amber-200 border-r border-slate-200 dark:border-slate-800">
+                  Rank Mapel
                 </th>
                 <th className="px-3 py-3 min-w-[136px] text-center">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {activeClass.students.map((stu, rowIdx) => {
                 const entry = sheet?.gradesByStudent?.[stu.id] ?? DEFAULT_SCORE_ENTRY();
                 const res = computedResults[stu.id];
+                const subjectRank = activeSubjectRankMap.get(stu.id);
                 const revDiag = reverseDiagnostics.byStudent[stu.id];
                 const displayNhAvg = sheet?.katrolQuick?.enabled
                   ? res?.effectiveNhAvg ?? null
@@ -1250,11 +1376,11 @@ export function GradesView({
                     : '';
 
                 return (
-                  <tr key={stu.id} className="hover:bg-slate-50/60">
-                    <td className="px-2.5 py-2 text-center text-slate-500 border-r border-slate-200 tabular-nums">
+                  <tr key={stu.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                    <td className="px-2.5 py-2 text-center text-slate-500 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 tabular-nums">
                       {rowIdx + 1}
                     </td>
-                    <td className="px-3 py-2 font-semibold text-slate-900 sticky left-0 bg-white z-10 border-r border-slate-200 truncate max-w-[220px]">
+                    <td className="px-3 py-2 font-semibold text-slate-900 dark:text-slate-100 sticky left-0 bg-white dark:bg-[#111A2E] z-10 border-r border-slate-200 dark:border-slate-800 truncate max-w-[220px]">
                       {stu.name}
                     </td>
 
@@ -1287,11 +1413,11 @@ export function GradesView({
                       const cellNode = (
                         <td
                           key={colDef.key}
-                          className={`p-1 border-r border-slate-100 ${
+                          className={`p-1 border-r border-slate-100 dark:border-slate-800/80 ${
                             isAutoMarked
-                              ? 'bg-indigo-50/60'
+                              ? 'bg-sky-50/70 dark:bg-sky-950/35'
                               : isEmpty
-                              ? 'bg-slate-50/70'
+                              ? 'bg-slate-50/70 dark:bg-slate-900/50'
                               : ''
                           }`}
                         >
@@ -1332,20 +1458,20 @@ export function GradesView({
                               onKeyDown={(e) => handleKeyDown(e, rowIdx, colIdx)}
                               className={`w-full text-center py-1.5 px-1 rounded font-mono text-xs sm:text-sm tabular-nums focus:outline-none focus:ring-2 ${
                                 isAutoMarked
-                                  ? 'bg-indigo-50/90 border border-indigo-200 text-indigo-900 font-semibold pr-7 focus:ring-indigo-500 cursor-default'
+                                  ? 'bg-sky-50/95 dark:bg-sky-950/70 border border-sky-300 dark:border-sky-700 text-sky-950 dark:text-sky-100 font-semibold pr-8 focus:ring-blue-500 cursor-default'
                                   : isAutoColumnInReverse
-                                  ? 'bg-indigo-50/30 border border-dashed border-indigo-200 text-slate-500 cursor-default focus:ring-indigo-400'
+                                  ? 'bg-sky-50/40 dark:bg-sky-950/25 border border-dashed border-sky-200 dark:border-sky-800 text-slate-500 dark:text-slate-400 cursor-default focus:ring-blue-400'
                                   : isEmpty
-                                  ? 'bg-transparent text-slate-400 placeholder:text-slate-300 focus:ring-blue-600 focus:bg-white'
+                                  ? 'bg-transparent text-slate-400 dark:text-slate-500 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:ring-blue-600 focus:bg-white dark:focus:bg-slate-900'
                                   : isBelowKktp
-                                  ? 'bg-red-50/70 text-red-700 font-semibold focus:ring-blue-600 focus:bg-white'
-                                  : 'bg-white text-slate-900 font-medium focus:ring-blue-600 focus:bg-white'
+                                  ? 'bg-red-50/70 dark:bg-red-950/50 text-red-700 dark:text-red-300 font-semibold focus:ring-blue-600 focus:bg-white dark:focus:bg-slate-900'
+                                  : 'bg-white dark:bg-slate-900/90 text-slate-900 dark:text-slate-100 font-medium focus:ring-blue-600 focus:bg-white dark:focus:bg-slate-900'
                               }`}
                             />
                             {isAutoMarked && (
                               <span
                                 aria-hidden="true"
-                                className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 rounded bg-indigo-200/80 px-1 py-0.5 text-[9px] font-bold uppercase tracking-tight text-indigo-900"
+                                className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 rounded bg-sky-200/80 dark:bg-sky-800/90 px-1 py-0.5 text-[9px] font-bold uppercase tracking-tight text-sky-950 dark:text-sky-100"
                               >
                                 Auto
                               </span>
@@ -1357,7 +1483,7 @@ export function GradesView({
                       if (colDef.type === 'asts') {
                         return (
                           <React.Fragment key={`wrap_${colDef.key}`}>
-                            <td className="px-2.5 py-2 text-center font-mono font-semibold text-slate-800 bg-slate-50 border-r border-slate-200 tabular-nums">
+                            <td className="px-2.5 py-2 text-center font-mono font-semibold text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/50 border-r border-slate-200 dark:border-slate-800 tabular-nums">
                               {formatScoreDisplay(displayNhAvg, rounding)}
                             </td>
                             {cellNode}
@@ -1370,10 +1496,10 @@ export function GradesView({
 
                     {reverseConfig.enabled && (
                       <td
-                        className={`p-1 border-r border-slate-200 ${
+                        className={`p-1 border-r border-slate-200 dark:border-slate-800 ${
                           revDiag?.status === 'unachievable'
-                            ? 'bg-amber-50'
-                            : 'bg-indigo-50/40'
+                            ? 'bg-amber-50 dark:bg-amber-950/40'
+                            : 'bg-sky-50/40 dark:bg-sky-950/25'
                         }`}
                       >
                         <input
@@ -1419,32 +1545,50 @@ export function GradesView({
                           }}
                           className={`w-full text-center py-1.5 px-1 rounded font-mono text-xs sm:text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 ${
                             revDiag?.status === 'unachievable'
-                              ? 'bg-amber-100/80 border border-amber-400 text-amber-950 focus:ring-amber-600'
-                              : 'bg-white border border-indigo-200 text-indigo-950 focus:ring-indigo-600'
+                              ? 'bg-amber-100/80 dark:bg-amber-950/70 border border-amber-400 dark:border-amber-600 text-amber-950 dark:text-amber-200 focus:ring-amber-600'
+                              : 'bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-700 text-slate-900 dark:text-slate-100 focus:ring-blue-600'
                           }`}
                         />
                       </td>
                     )}
 
-                    <td className="px-3 py-2 text-center font-mono font-bold text-slate-900 bg-blue-50/50 border-r border-slate-200 tabular-nums">
+                    <td className="px-3 py-2 text-center font-mono font-bold text-slate-900 dark:text-slate-100 bg-blue-50/50 dark:bg-blue-950/35 border-r border-slate-200 dark:border-slate-800 tabular-nums">
                       <span>{formatScoreDisplay(res?.finalScore ?? null, rounding)}</span>
                       {res?.isKatrolApplied && (
-                        <span className="block text-[11px] font-medium text-blue-700">
+                        <span className="block text-[11px] font-medium text-blue-700 dark:text-blue-400">
                           (awal {formatScoreDisplay(res.rawFinal, rounding)})
                         </span>
+                      )}
+                    </td>
+
+                    <td className="px-2.5 py-2 text-center bg-amber-50/30 dark:bg-amber-950/20 border-r border-slate-200 dark:border-slate-800 tabular-nums">
+                      {subjectRank !== undefined ? (
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[34px] px-2 py-0.5 rounded-md font-mono text-xs font-bold ${
+                            subjectRank === 1
+                              ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200'
+                              : subjectRank <= 3
+                              ? 'bg-blue-100/80 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200'
+                              : 'text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          #{subjectRank}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500 font-mono">–</span>
                       )}
                     </td>
 
                     <td className="px-3 py-2 text-center text-xs font-semibold">
                       <div className="whitespace-nowrap">
                         {res?.tuntas === null ? (
-                          <span className="text-slate-400">Belum Dinilai</span>
+                          <span className="text-slate-400 dark:text-slate-500">Belum Dinilai</span>
                         ) : res?.tuntas ? (
-                          <span className="text-emerald-700">
+                          <span className="text-emerald-700 dark:text-emerald-400">
                             Tuntas ({res.predikat})
                           </span>
                         ) : (
-                          <span className="text-red-600">
+                          <span className="text-red-600 dark:text-red-400">
                             Remedial ({res?.predikat})
                           </span>
                         )}
@@ -1454,8 +1598,8 @@ export function GradesView({
                           className={`mt-0.5 text-[10px] font-medium leading-tight ${
                             revDiag.status === 'unachievable' ||
                             revDiag.status === 'no_auto'
-                              ? 'text-amber-700'
-                              : 'text-indigo-700'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-blue-700 dark:text-blue-400'
                           }`}
                           title={revDiag.warning}
                         >
@@ -1474,6 +1618,215 @@ export function GradesView({
           </table>
         </div>
       </div>
+
+      {/* Kartu Nilai Rapot Gabungan Semua Mata Pelajaran & Peringkat */}
+      <section
+        aria-labelledby="rapot-summary-card-title"
+        className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs"
+      >
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-100/80 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+              <Award className="w-5 h-5" />
+            </div>
+            <div>
+              <h2
+                id="rapot-summary-card-title"
+                className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2"
+              >
+                <span>Nilai Rapot &amp; Peringkat Kelas</span>
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-100/80 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200 tabular-nums">
+                  {activeClass.subjects.length} Mapel
+                </span>
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                Gabungan Nilai Akhir &amp; ranking per mata pelajaran secara real-time beserta rata-rata dan Ranking Rapot keseluruhan. Klik nama mapel pada kolom untuk berpindah mengolah nilainya.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              Rata-rata Kelas:{' '}
+              <strong className="font-mono text-slate-900 dark:text-slate-100">
+                {rapotSummary.classAvg !== null
+                  ? rapotSummary.classAvg.toFixed(2)
+                  : '–'}
+              </strong>
+              <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
+              <span>
+                {rapotSummary.rankedCount}/{activeClass.students.length} siswa dinilai
+              </span>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+              <button
+                type="button"
+                onClick={() => setRapotSortMode('order')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  rapotSortMode === 'order'
+                    ? 'bg-[#0F172A] dark:bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Urutan Absen
+              </button>
+              <button
+                type="button"
+                onClick={() => setRapotSortMode('rank')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  rapotSortMode === 'rank'
+                    ? 'bg-[#0F172A] dark:bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <ArrowUpDown className="w-3 h-3" />
+                Ranking Rapot
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm text-left border-collapse">
+            <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <tr>
+                <th className="px-2.5 py-3 w-11 text-center border-r border-slate-200 dark:border-slate-800">
+                  No
+                </th>
+                <th className="px-3 py-3 min-w-[195px] sticky left-0 bg-[#F8FAFC] dark:bg-[#17223B] z-20 border-r border-slate-200 dark:border-slate-800">
+                  Nama Siswa
+                </th>
+                {activeClass.subjects.map((subj) => {
+                  const isCurrent = subj.id === subject.id;
+                  return (
+                    <th
+                      key={subj.id}
+                      className={`px-2.5 py-2.5 min-w-[104px] text-center border-r border-slate-200 dark:border-slate-800 ${
+                        isCurrent
+                          ? 'bg-blue-50/90 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200'
+                          : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubjectId(subj.id);
+                          setEditingCell(null);
+                        }}
+                        title={`Klik untuk mengolah nilai ${subj.name} (KKTP ${subj.kktp})`}
+                        className="w-full text-center group"
+                      >
+                        <div className="font-bold truncate max-w-[130px] mx-auto group-hover:text-blue-700 dark:group-hover:text-blue-300 transition-colors flex items-center justify-center gap-1">
+                          {isCurrent && <BookOpen className="w-3 h-3 shrink-0" />}
+                          <span className="truncate">{subj.name}</span>
+                        </div>
+                        <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                          KKTP {subj.kktp} · Rank
+                        </div>
+                      </button>
+                    </th>
+                  );
+                })}
+                <th className="px-3 py-3 min-w-[82px] text-center bg-slate-100/80 dark:bg-slate-800/80 border-r border-slate-200 dark:border-slate-800">
+                  Total
+                </th>
+                <th className="px-3 py-3 min-w-[88px] text-center bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 border-r border-slate-200 dark:border-slate-800">
+                  Rata-rata
+                </th>
+                <th className="px-3 py-3 min-w-[110px] text-center bg-amber-50/70 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200">
+                  Ranking Rapot
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {sortedRapotRows.map((row) => (
+                <tr
+                  key={row.student.id}
+                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                >
+                  <td className="px-2.5 py-2.5 text-center text-slate-500 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 tabular-nums">
+                    {row.orderNo}
+                  </td>
+                  <td className="px-3 py-2.5 font-semibold text-slate-900 dark:text-slate-100 sticky left-0 bg-white dark:bg-[#111A2E] z-10 border-r border-slate-200 dark:border-slate-800 truncate max-w-[220px]">
+                    {row.student.name}
+                  </td>
+                  {activeClass.subjects.map((subj) => {
+                    const cell = row.bySubject[subj.id];
+                    const isCurrent = subj.id === subject.id;
+                    const belowKktp =
+                      cell?.finalScore !== null &&
+                      cell?.finalScore !== undefined &&
+                      cell.finalScore < subj.kktp;
+
+                    return (
+                      <td
+                        key={subj.id}
+                        className={`px-2.5 py-2 text-center border-r border-slate-100 dark:border-slate-800/80 tabular-nums ${
+                          isCurrent ? 'bg-blue-50/35 dark:bg-blue-950/25' : ''
+                        }`}
+                      >
+                        {cell?.finalScore !== null && cell?.finalScore !== undefined ? (
+                          <div className="flex flex-col items-center leading-tight">
+                            <span
+                              className={`font-mono font-bold text-xs sm:text-sm ${
+                                belowKktp
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-slate-900 dark:text-slate-100'
+                              }`}
+                            >
+                              {formatScoreDisplay(cell.finalScore, rounding)}
+                            </span>
+                            {cell.rank !== undefined && (
+                              <span
+                                className={`mt-0.5 text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded ${
+                                  cell.rank === 1
+                                    ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200'
+                                    : cell.rank <= 3
+                                    ? 'bg-blue-100/80 dark:bg-blue-900/50 text-blue-700 dark:text-blue-200'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                #{cell.rank}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-mono text-slate-400 dark:text-slate-500">–</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td className="px-3 py-2.5 text-center font-mono font-semibold text-slate-800 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/40 border-r border-slate-200 dark:border-slate-800 tabular-nums">
+                    {row.scoredCount > 0 ? formatScoreDisplay(row.total, rounding) : '–'}
+                  </td>
+                  <td className="px-3 py-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 bg-blue-50/45 dark:bg-blue-950/30 border-r border-slate-200 dark:border-slate-800 tabular-nums">
+                    {row.scoredCount > 0 ? row.avg.toFixed(2) : '–'}
+                  </td>
+                  <td className="px-3 py-2.5 text-center bg-amber-50/25 dark:bg-amber-950/15 tabular-nums">
+                    {row.rapotRank !== undefined ? (
+                      <span
+                        className={`inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg font-mono text-xs font-bold ${
+                          row.rapotRank === 1
+                            ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200'
+                            : row.rapotRank <= 3
+                            ? 'bg-blue-100 dark:bg-blue-900/55 text-blue-800 dark:text-blue-200'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {row.rapotRank <= 3 && <Trophy className="w-3 h-3 shrink-0" />}
+                        #{row.rapotRank}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-slate-400 dark:text-slate-500">–</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <ConfirmDialog
         open={showBatchClearConfirm}

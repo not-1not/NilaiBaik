@@ -57,6 +57,9 @@ function playCompletionBeep() {
       osc.start(start);
       osc.stop(start + 0.3);
     });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1200);
   } catch {
     // Ignore if audio context is unavailable
   }

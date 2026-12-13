@@ -296,54 +296,56 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
   return (
     <div className="space-y-6">
       {/* Tool Navigation */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setToolTab('chat')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-            toolTab === 'chat'
-              ? 'bg-blue-700 text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <Bot className="w-4 h-4" />
-          Asisten Chat AI Guru
-        </button>
-        <button
-          type="button"
-          onClick={() => setToolTab('messages')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-            toolTab === 'messages'
-              ? 'bg-blue-700 text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <MessageSquare className="w-4 h-4" />
-          Template Teks Wali Kelas
-        </button>
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100/90 dark:bg-slate-800/80 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setToolTab('chat')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              toolTab === 'chat'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Bot className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+            Asisten Chat AI Guru
+          </button>
+          <button
+            type="button"
+            onClick={() => setToolTab('messages')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              toolTab === 'messages'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+            Template Teks Wali Kelas
+          </button>
+        </div>
       </div>
 
       {/* Tool 0: Gemini AI Multi-Turn Teacher Chatbot */}
       {toolTab === 'chat' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
+        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs overflow-hidden flex flex-col">
           {/* Chat Header Controls */}
-          <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-5 py-4 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Asisten Guru AI · {activeClass.meta.name}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Konsultasi strategi remedial, penyusunan TP, asesmen HOTS, hingga catatan rapor.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeClassContext}
                   onChange={(e) => setIncludeClassContext(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-blue-700"
+                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700"
                 />
                 Sertakan konteks nilai kelas
               </label>
@@ -356,7 +358,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                     e.target.value as 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'
                   )
                 }
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="gemini-4-hydrogen">Mode Cerdas (Standar)</option>
                 <option value="gemini-3.5-flash-lite">Mode Cepat (Ringkas)</option>
@@ -366,7 +368,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                 <button
                   type="button"
                   onClick={() => setShowClearChatConfirm(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:text-red-700 hover:border-red-300 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-700 whitespace-nowrap shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Bersihkan
@@ -376,17 +378,17 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
           </div>
 
           {/* Conversation Scroll Area */}
-          <div className="p-5 space-y-4 min-h-[340px] max-h-[500px] overflow-y-auto bg-white">
+          <div className="p-5 space-y-4 min-h-[340px] max-h-[500px] overflow-y-auto bg-white dark:bg-[#111A2E]">
             {chatMessages.length === 0 ? (
               <div className="py-6 space-y-5">
                 <div className="text-center max-w-lg mx-auto">
-                  <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto mb-3">
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 flex items-center justify-center mx-auto mb-3">
                     <Sparkles className="w-5 h-5" />
                   </div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Mulai Diskusi dengan Asisten Mengajar
                   </h3>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                     Pilih salah satu topik cepat di bawah atau ketik pertanyaan Anda tentang{' '}
                     {activeClass.meta.name}.
                   </p>
@@ -398,7 +400,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                       key={prompt}
                       type="button"
                       onClick={() => handleSendChat(prompt)}
-                      className="text-left p-3 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-blue-50/60 hover:border-blue-300 text-xs text-slate-700 font-medium transition-colors"
+                      className="text-left p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] hover:bg-blue-50/60 dark:hover:bg-blue-950/40 hover:border-blue-300 dark:hover:border-blue-700 text-xs text-slate-700 dark:text-slate-200 font-medium transition-colors"
                     >
                       {prompt}
                     </button>
@@ -414,28 +416,32 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                   }`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
+                    className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                       msg.role === 'user'
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-slate-50 border border-slate-200 text-slate-800'
+                        ? 'bg-[#0F172A] dark:bg-blue-600 text-white'
+                        : 'bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-100'
                     }`}
                   >
                     <div className="whitespace-pre-wrap">{msg.content}</div>
                     {msg.role === 'model' && (
-                      <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between gap-4 text-[11px] text-slate-500">
+                      <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-4 text-[11px] text-slate-500 dark:text-slate-400">
                         <span>Asisten NILAIBAIK</span>
                         <button
                           type="button"
                           onClick={async () => {
-                            await navigator.clipboard.writeText(msg.content);
-                            setCopiedChatId(msg.id);
-                            window.setTimeout(
-                              () =>
-                                setCopiedChatId((p) => (p === msg.id ? null : p)),
-                              1500
-                            );
+                            try {
+                              await navigator.clipboard.writeText(msg.content);
+                              setCopiedChatId(msg.id);
+                              window.setTimeout(
+                                () =>
+                                  setCopiedChatId((p) => (p === msg.id ? null : p)),
+                                1500
+                              );
+                            } catch {
+                              onNotify('error', 'Gagal menyalin ke clipboard browser.');
+                            }
                           }}
-                          className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-800"
+                          className="inline-flex items-center gap-1 font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 whitespace-nowrap shrink-0"
                         >
                           {copiedChatId === msg.id ? (
                             <>
@@ -456,7 +462,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
 
             {isSendingChat && (
               <div className="flex justify-start">
-                <div className="rounded-xl px-4 py-3 bg-slate-50 border border-slate-200 text-xs font-medium text-slate-500">
+                <div className="rounded-2xl px-4 py-3 bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
                   Asisten AI sedang menyusun jawaban...
                 </div>
               </div>
@@ -470,7 +476,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
               e.preventDefault();
               handleSendChat();
             }}
-            className="p-4 border-t border-slate-200 bg-slate-50/70 flex items-end gap-2.5"
+            className="p-4 border-t border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] flex items-end gap-2.5"
           >
             <textarea
               rows={2}
@@ -484,12 +490,12 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
               }}
               placeholder="Tanyakan strategi remedial, buat soal HOTS, atau minta saran deskripsi e-Rapor..."
               aria-label="Tulis pesan untuk Asisten AI"
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
+              className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
             />
             <button
               type="submit"
               disabled={!chatInput.trim() || isSendingChat}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 shrink-0 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 shrink-0 whitespace-nowrap"
             >
               <Send className="w-4 h-4" />
               Kirim
@@ -501,13 +507,13 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
       {/* Tool 1: Messages */}
       {toolTab === 'messages' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4 self-start">
-            <h2 className="text-base font-bold text-slate-900">
+          <div className="lg:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4 self-start">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Pengaturan Pesan Orang Tua / Wali
             </h2>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Jenis Template Pesan
               </label>
               <div className="space-y-2">
@@ -520,10 +526,10 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                     key={opt.id}
                     type="button"
                     onClick={() => setMsgType(opt.id as 'remedial' | 'rapor' | 'ringkasan')}
-                    className={`w-full px-3.5 py-2.5 rounded-lg border text-left text-xs sm:text-sm font-semibold transition-colors ${
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-left text-xs sm:text-sm font-semibold transition-colors ${
                       msgType === opt.id
-                        ? 'bg-blue-50 border-blue-700 text-blue-900'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-700 dark:border-blue-500 text-blue-900 dark:text-blue-200'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -534,26 +540,30 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
 
             {msgType !== 'rapor' ? (
               <div>
-                <label htmlFor="msg-student" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="msg-student" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Pilih Siswa
                 </label>
                 <select
                   id="msg-student"
                   value={selectedStudent?.id ?? ''}
                   onChange={(e) => setTargetStudentId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
-                  {activeClass.students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                  {activeClass.students.length === 0 ? (
+                    <option value="">Belum ada siswa</option>
+                  ) : (
+                    activeClass.students.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             ) : (
               <div className="space-y-3">
                 <div>
-                  <label htmlFor="msg-date" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="msg-date" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Hari / Tanggal
                   </label>
                   <input
@@ -561,11 +571,11 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                     type="text"
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label htmlFor="msg-time" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="msg-time" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Waktu
                   </label>
                   <input
@@ -573,27 +583,31 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                     type="text"
                     value={eventTime}
                     onChange={(e) => setEventTime(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
             )}
           </div>
 
-          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
+          <div className="lg:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Pratinjau Pesan Siap Kirim (WhatsApp / Surat)
               </h3>
               <button
                 type="button"
                 onClick={async () => {
-                  await navigator.clipboard.writeText(generatedMessage);
-                  setCopiedMsg(true);
-                  window.setTimeout(() => setCopiedMsg(false), 1800);
-                  onNotify('success', 'Pesan berhasil disalin ke clipboard.');
+                  try {
+                    await navigator.clipboard.writeText(generatedMessage);
+                    setCopiedMsg(true);
+                    window.setTimeout(() => setCopiedMsg(false), 1800);
+                    onNotify('success', 'Pesan berhasil disalin ke clipboard.');
+                  } catch {
+                    onNotify('error', 'Gagal menyalin ke clipboard browser.');
+                  }
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F172A] dark:bg-blue-600 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 {copiedMsg ? (
                   <>
@@ -608,7 +622,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
                 )}
               </button>
             </div>
-            <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-4 leading-relaxed">
+            <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 leading-relaxed">
               {generatedMessage}
             </pre>
           </div>

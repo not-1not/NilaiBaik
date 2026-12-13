@@ -88,6 +88,9 @@
         "gradingConfig": {
           "type": "object"
         },
+        "reminders": {
+          "type": "array"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -154,6 +157,12 @@
         "homeroomNote": {
           "type": "string",
           "maxLength": 1200
+        },
+        "ekskulRecords": {
+          "type": "array"
+        },
+        "achievements": {
+          "type": "array"
         },
         "createdAt": {
           "type": "string",
@@ -237,6 +246,9 @@
           "type": "object"
         },
         "katrolQuick": {
+          "type": "object"
+        },
+        "reverseGrading": {
           "type": "object"
         },
         "createdAt": {

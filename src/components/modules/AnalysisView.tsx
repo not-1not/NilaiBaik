@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { ThemeMode } from '../../hooks/useTheme';
 import type { AssessmentColumnKey, ClassBundle } from '../../types/nilai';
 import {
   calculateQuickAdjustedColumnValue,
@@ -24,9 +25,11 @@ import { SubjectAverageChart } from '../charts/SubjectAverageChart';
 
 interface AnalysisViewProps {
   activeClass: ClassBundle;
+  theme?: ThemeMode;
 }
 
-export function AnalysisView({ activeClass }: AnalysisViewProps) {
+export function AnalysisView({ activeClass, theme = 'light' }: AnalysisViewProps) {
+  const isDark = theme === 'dark';
   const [activeTab, setActiveTab] = useState<'subject' | 'matrix' | 'items'>(
     'subject'
   );
@@ -63,12 +66,12 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
 
   if (!subject || activeClass.students.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
-        <BarChart3 className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-800">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs py-14 px-6 text-center">
+        <BarChart3 className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">
           Belum Ada Data untuk Dianalisis
         </h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Lengkapi data siswa, mata pelajaran, dan nilai terlebih dahulu.
         </p>
       </div>
@@ -162,14 +165,14 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
     barColor: string;
     textColor: string;
   }[] = [
-    { key: 'A', label: 'A · Sangat Baik', barColor: 'bg-blue-700', textColor: 'text-blue-700' },
-    { key: 'B', label: 'B · Baik', barColor: 'bg-emerald-600', textColor: 'text-emerald-700' },
-    { key: 'C', label: 'C · Cukup', barColor: 'bg-amber-500', textColor: 'text-amber-700' },
+    { key: 'A', label: 'A · Sangat Baik', barColor: 'bg-blue-700 dark:bg-blue-500', textColor: 'text-blue-700 dark:text-blue-400' },
+    { key: 'B', label: 'B · Baik', barColor: 'bg-emerald-600 dark:bg-emerald-500', textColor: 'text-emerald-700 dark:text-emerald-400' },
+    { key: 'C', label: 'C · Cukup', barColor: 'bg-amber-500', textColor: 'text-amber-700 dark:text-amber-300' },
     {
       key: 'D',
       label: 'D · Perlu Bimbingan',
-      barColor: 'bg-red-600',
-      textColor: 'text-red-700',
+      barColor: 'bg-red-600 dark:bg-red-500',
+      textColor: 'text-red-700 dark:text-red-400',
     },
   ];
 
@@ -185,48 +188,48 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
   return (
     <div className="space-y-6">
       {/* Top Analysis Mode Tabs + Subject Selector */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3.5">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100/90 dark:bg-slate-800/90 rounded-xl self-start">
             <button
               type="button"
               onClick={() => setActiveTab('subject')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'subject'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <BarChart3 className="w-4 h-4 text-blue-700" />
+              <BarChart3 className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Analisis Per Mapel
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('matrix')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'matrix'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Grid3X3 className="w-4 h-4 text-blue-700" />
+              <Grid3X3 className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Matriks Remedial Lintas Mapel
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('items')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'items'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <ListChecks className="w-4 h-4 text-blue-700" />
+              <ListChecks className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Analisis Butir Soal &amp; Kesukaran
             </button>
           </div>
 
-          <div className="text-xs font-semibold text-slate-600 tabular-nums">
+          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
             {activeTab === 'matrix'
               ? `${activeClass.students.length} Siswa · ${activeClass.subjects.length} Mapel`
               : `KKTP ${subject.kktp} · Dinilai ${totalScored}/${activeClass.students.length} Siswa`}
@@ -234,16 +237,16 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
         </div>
 
         {activeTab !== 'matrix' && (
-          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
             {activeClass.subjects.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setSelectedSubjectId(s.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   s.id === subject.id
-                    ? 'bg-blue-700 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#0F172A] dark:bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700'
                 }`}
               >
                 {s.name}
@@ -254,29 +257,29 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
       </div>
 
       {/* Class-wide Recharts Subject Average Distribution */}
-      <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Distribusi Nilai Rata-rata Kelas per Mata Pelajaran
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Perbandingan rata-rata nilai akhir seluruh mata pelajaran terhadap standar KKTP masing-masing.
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-500 tabular-nums">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
             {activeClass.subjects.length} Mata Pelajaran
           </span>
         </div>
-        <SubjectAverageChart activeClass={activeClass} height={240} />
+        <SubjectAverageChart activeClass={activeClass} height={240} theme={theme} />
       </section>
 
       {/* TAB 1: Subject Distribution & Remedial/Pengayaan */}
       {activeTab === 'subject' && (
         <>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <section className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
-              <h2 className="text-base font-bold text-slate-900 mb-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <section className="lg:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4">
                 Distribusi Predikat Capaian · {subject.name}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -287,20 +290,20 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                   return (
                     <div
                       key={item.key}
-                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/60"
+                      className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B]"
                     >
                       <div className={`text-xs font-bold ${item.textColor}`}>
                         {item.label}
                       </div>
                       <div className="mt-2 flex items-baseline gap-2">
-                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
+                        <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                           {count}
                         </span>
-                        <span className="text-xs text-slate-500 tabular-nums">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                           siswa ({pct}%)
                         </span>
                       </div>
-                      <div className="mt-3 w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                      <div className="mt-3 w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                         <div
                           className={`h-full rounded-full ${item.barColor}`}
                           style={{ width: `${pct}%` }}
@@ -312,12 +315,12 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
               </div>
             </section>
 
-            <section className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col justify-between">
+            <section className="lg:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs flex flex-col justify-between">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Sebaran Rentang Nilai · {subject.name}
                 </h2>
-                <span className="text-xs text-slate-500 tabular-nums">
+                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   {totalScored} siswa
                 </span>
               </div>
@@ -327,32 +330,39 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                     data={histogramBuckets}
                     margin={{ top: 8, right: 8, left: -24, bottom: 0 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={isDark ? '#1E293B' : '#E2E8F0'}
+                      vertical={false}
+                    />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 11, fill: '#475569' }}
-                      axisLine={{ stroke: '#CBD5E1' }}
+                      tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#475569' }}
+                      axisLine={{ stroke: isDark ? '#1E293B' : '#E2E8F0' }}
                       tickLine={false}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#64748B' }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
                       formatter={(val: unknown) => [`${val} siswa`, 'Jumlah']}
+                      cursor={{ fill: isDark ? 'rgba(30, 58, 138, 0.25)' : 'rgba(239, 246, 255, 0.5)' }}
                       contentStyle={{
                         fontSize: '12px',
-                        borderRadius: '8px',
-                        borderColor: '#E2E8F0',
+                        borderRadius: '12px',
+                        borderColor: isDark ? '#334155' : '#E2E8F0',
+                        backgroundColor: isDark ? '#111A2E' : '#FFFFFF',
+                        color: isDark ? '#F1F5F9' : '#0F172A',
                       }}
                     />
-                    <Bar dataKey="count" name="Jumlah Siswa" radius={[6, 6, 0, 0]} maxBarSize={42} isAnimationActive={false}>
+                    <Bar dataKey="count" name="Jumlah Siswa" radius={[8, 8, 8, 8]} maxBarSize={38} isAnimationActive={false}>
                       {histogramBuckets.map((bucket) => (
                         <Cell
                           key={bucket.label}
-                          fill={bucket.count > 0 ? bucket.color : '#E2E8F0'}
+                          fill={bucket.count > 0 ? bucket.color : isDark ? '#334155' : '#E2E8F0'}
                         />
                       ))}
                     </Bar>
@@ -363,41 +373,41 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-              <div className="px-5 py-4 bg-red-50/70 border-b border-slate-200 flex items-center justify-between">
+            <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+              <div className="px-5 py-4 bg-red-50/70 dark:bg-red-950/35 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <BookAlert className="w-4 h-4 text-red-600" />
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <BookAlert className="w-4 h-4 text-red-600 dark:text-red-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Daftar Siswa Remedial (&lt; {subject.kktp})
                   </h3>
                 </div>
-                <span className="text-xs font-bold text-red-700 tabular-nums">
+                <span className="text-xs font-bold text-red-700 dark:text-red-400 tabular-nums">
                   {remedialList.length} Siswa
                 </span>
               </div>
               {remedialList.length === 0 ? (
-                <div className="p-8 text-center text-sm text-emerald-700 font-medium">
+                <div className="p-8 text-center text-sm text-emerald-700 dark:text-emerald-400 font-medium">
                   Seluruh siswa telah mencapai ketuntasan (KKTP {subject.kktp}).
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[420px] overflow-y-auto">
                   {remedialList.map((item) => (
                     <div key={item.id} className="p-4 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900">
+                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                           {item.name}
                         </span>
-                        <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
+                        <span className="font-mono text-xs font-bold text-red-700 dark:text-red-400 tabular-nums">
                           Nilai {formatScoreDisplay(item.finalScore, rounding)} (Kurang{' '}
                           {item.gap})
                         </span>
                       </div>
                       {item.weakTps.length > 0 ? (
-                        <p className="text-xs text-slate-600">
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
                           <strong>Fokus TP Remedial:</strong> {item.weakTps.join('; ')}
                         </p>
                       ) : (
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Perlu pendampingan ulang pada materi pokok mata pelajaran {subject.name}.
                         </p>
                       )}
@@ -407,33 +417,33 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
               )}
             </section>
 
-            <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-              <div className="px-5 py-4 bg-emerald-50/60 border-b border-slate-200 flex items-center justify-between">
+            <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+              <div className="px-5 py-4 bg-emerald-50/60 dark:bg-emerald-950/35 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Award className="w-4 h-4 text-emerald-700" />
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <Award className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Daftar Siswa Pengayaan / Tuntas (≥ {subject.kktp})
                   </h3>
                 </div>
-                <span className="text-xs font-bold text-emerald-700 tabular-nums">
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                   {pengayaanList.length} Siswa
                 </span>
               </div>
               {pengayaanList.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">
+                <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                   Belum ada siswa pada daftar pengayaan.
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[420px] overflow-y-auto">
                   {pengayaanList.map((item, idx) => (
                     <div
                       key={item.id}
                       className="px-4 py-3 flex items-center justify-between gap-2"
                     >
-                      <span className="text-sm font-semibold text-slate-800">
+                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                         {idx + 1}. {item.name}
                       </span>
-                      <span className="font-mono text-xs font-bold text-emerald-700 tabular-nums">
+                      <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         {formatScoreDisplay(item.finalScore, rounding)} · Predikat{' '}
                         {item.predikat}
                       </span>
@@ -450,30 +460,30 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
       {activeTab === 'matrix' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">
+            <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Siswa Memiliki Mapel Remedial
               </div>
-              <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+              <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
                 {studentsWithAnyRemedial}{' '}
-                <span className="text-xs font-normal text-slate-500">
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
                   / {activeClass.students.length} siswa
                 </span>
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">
+            <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Total Sel Nilai di Bawah KKTP
               </div>
-              <div className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
+              <div className="text-2xl font-bold text-red-700 dark:text-red-400 mt-1 tabular-nums">
                 {matrix.totalRemedialCells}
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-              <div className="text-xs font-semibold text-slate-500">
+            <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Ketuntasan Terendah Saat Ini
               </div>
-              <div className="text-sm font-bold text-slate-900 mt-1.5 truncate">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1.5 truncate">
                 {hardestSubject
                   ? `${hardestSubject.name} (${matrix.passRateBySubject[hardestSubject.id] ?? 0}% tuntas)`
                   : '–'}
@@ -481,20 +491,20 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
             </div>
           </div>
 
-          <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Matriks Ketuntasan &amp; Remedial Lintas Mata Pelajaran
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Sel berwarna merah menandakan nilai akhir siswa masih berada di bawah KKTP mata pelajaran tersebut.
                 </p>
               </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs sm:text-sm text-left border-collapse">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+                <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold">
                   <tr>
                     <th className="px-3 py-3 text-center w-10">No</th>
                     <th className="px-4 py-3 min-w-[180px]">Nama Siswa</th>
@@ -503,26 +513,26 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                         <div className="truncate max-w-[120px] mx-auto" title={sub.name}>
                           {sub.name}
                         </div>
-                        <div className="text-[11px] font-normal text-slate-400">
+                        <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500">
                           KKTP {sub.kktp}
                         </div>
                       </th>
                     ))}
-                    <th className="px-3 py-3 text-center bg-red-50/60 text-red-800 whitespace-nowrap">
+                    <th className="px-3 py-3 text-center bg-red-50/60 dark:bg-red-950/40 text-red-800 dark:text-red-300 whitespace-nowrap">
                       Jml Remedial
                     </th>
-                    <th className="px-3 py-3 text-center bg-blue-50/50 text-blue-900 whitespace-nowrap">
+                    <th className="px-3 py-3 text-center bg-blue-50/50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-300 whitespace-nowrap">
                       Rata-rata
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {matrix.studentRows.map((row, idx) => (
-                    <tr key={row.student.id} className="hover:bg-slate-50/70">
-                      <td className="px-3 py-2.5 text-center text-slate-500 tabular-nums">
+                    <tr key={row.student.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                      <td className="px-3 py-2.5 text-center text-slate-500 dark:text-slate-400 tabular-nums">
                         {idx + 1}
                       </td>
-                      <td className="px-4 py-2.5 font-semibold text-slate-900">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
                         {row.student.name}
                       </td>
                       {activeClass.subjects.map((sub) => {
@@ -532,30 +542,30 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                             key={sub.id}
                             className={`px-3 py-2.5 text-center font-mono tabular-nums ${
                               cell?.isRemedial
-                                ? 'bg-red-50 text-red-700 font-bold'
-                                : 'text-slate-800'
+                                ? 'bg-red-50 dark:bg-red-950/45 text-red-700 dark:text-red-400 font-bold'
+                                : 'text-slate-800 dark:text-slate-200'
                             }`}
                           >
                             {formatScoreDisplay(cell?.finalScore ?? null, rounding)}
                           </td>
                         );
                       })}
-                      <td className="px-3 py-2.5 text-center font-mono font-bold tabular-nums bg-red-50/30">
+                      <td className="px-3 py-2.5 text-center font-mono font-bold tabular-nums bg-red-50/30 dark:bg-red-950/20">
                         <span
                           className={
-                            row.remedialCount > 0 ? 'text-red-700' : 'text-emerald-700'
+                            row.remedialCount > 0 ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'
                           }
                         >
                           {row.remedialCount}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-800 bg-blue-50/20 tabular-nums">
+                      <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-800 dark:text-blue-300 bg-blue-50/20 dark:bg-blue-950/25 tabular-nums">
                         {formatScoreDisplay(row.averageFinal, rounding)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-slate-50 border-t border-slate-200 font-semibold text-xs text-slate-700">
+                <tfoot className="bg-slate-50 dark:bg-[#17223B] border-t border-slate-200 dark:border-slate-800 font-semibold text-xs text-slate-700 dark:text-slate-300">
                   <tr>
                     <td colSpan={2} className="px-4 py-3">
                       Ketuntasan Kelas per Mapel (%)
@@ -563,15 +573,15 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                     {activeClass.subjects.map((sub) => (
                       <td key={sub.id} className="px-3 py-3 text-center font-mono tabular-nums">
                         <div>{matrix.passRateBySubject[sub.id] ?? 0}%</div>
-                        <div className="text-[10px] font-normal text-red-600">
+                        <div className="text-[10px] font-normal text-red-600 dark:text-red-400">
                           {matrix.remedialCountBySubject[sub.id] ?? 0} rem
                         </div>
                       </td>
                     ))}
-                    <td className="px-3 py-3 text-center font-mono text-red-700 tabular-nums">
+                    <td className="px-3 py-3 text-center font-mono text-red-700 dark:text-red-400 tabular-nums">
                       {matrix.totalRemedialCells}
                     </td>
-                    <td className="px-3 py-3 text-center text-slate-400">–</td>
+                    <td className="px-3 py-3 text-center text-slate-400 dark:text-slate-500">–</td>
                   </tr>
                 </tfoot>
               </table>
@@ -582,13 +592,13 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
 
       {/* TAB 3: Item & Assessment Column Analysis */}
       {activeTab === 'items' && (
-        <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Analisis Butir Penilaian, Tingkat Kesukaran &amp; Daya Pembeda · {subject.name}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Menilai performa tiap kolom NH, ASTS, dan ASAS menggunakan indeks kesukaran (p = rata-rata/100) serta daya pembeda kelompok atas-bawah 27% (D).
               </p>
             </div>
@@ -596,7 +606,7 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs sm:text-sm text-left border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+              <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold">
                 <tr>
                   <th className="px-4 py-3">Kolom Penilaian</th>
                   <th className="px-4 py-3 min-w-[200px]">Tujuan Pembelajaran (TP)</th>
@@ -609,33 +619,33 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                   <th className="px-3 py-3 text-center">Daya Pembeda (D)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {itemAnalysisRows.map((item) => (
-                  <tr key={item.key} className="hover:bg-slate-50/70">
+                  <tr key={item.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{item.key}</div>
-                      <div className="text-[11px] text-slate-500">{item.label}</div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">{item.key}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">
-                      {item.tp || <span className="text-slate-400">Belum diisi TP</span>}
+                    <td className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
+                      {item.tp || <span className="text-slate-400 dark:text-slate-500">Belum diisi TP</span>}
                     </td>
-                    <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-700">
+                    <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-700 dark:text-slate-300">
                       {item.filledCount}/{activeClass.students.length}
                     </td>
-                    <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-600">
+                    <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-600 dark:text-slate-400">
                       {item.min !== null ? item.min : '–'}
                     </td>
-                    <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-600">
+                    <td className="px-3 py-3 text-center font-mono tabular-nums text-slate-600 dark:text-slate-400">
                       {item.max !== null ? item.max : '–'}
                     </td>
-                    <td className="px-3 py-3 text-center font-mono font-bold text-slate-900 tabular-nums">
+                    <td className="px-3 py-3 text-center font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                       {item.mean !== null ? item.mean.toFixed(1) : '–'}
                     </td>
                     <td className="px-3 py-3 text-center font-mono font-semibold tabular-nums">
                       {item.passRate !== null ? (
                         <span
                           className={
-                            item.passRate >= 75 ? 'text-emerald-700' : 'text-amber-700'
+                            item.passRate >= 75 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'
                           }
                         >
                           {item.passRate}%
@@ -645,25 +655,25 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                       )}
                     </td>
                     <td className="px-3 py-3 text-center text-xs tabular-nums">
-                      <div className="font-mono font-bold text-slate-800">
+                      <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
                         {item.difficultyIndex !== null ? item.difficultyIndex.toFixed(2) : '–'}
                       </div>
                       <div
                         className={`text-[11px] font-semibold ${
                           item.difficultyCategory === 'Mudah'
-                            ? 'text-emerald-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : item.difficultyCategory === 'Sukar'
-                            ? 'text-red-700'
+                            ? 'text-red-700 dark:text-red-400'
                             : item.difficultyCategory === 'Sedang'
-                            ? 'text-blue-700'
-                            : 'text-slate-400'
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         {item.difficultyCategory}
                       </div>
                     </td>
                     <td className="px-3 py-3 text-center text-xs tabular-nums">
-                      <div className="font-mono font-bold text-slate-800">
+                      <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
                         {item.discriminationIndex !== null
                           ? item.discriminationIndex.toFixed(2)
                           : '–'}
@@ -671,12 +681,12 @@ export function AnalysisView({ activeClass }: AnalysisViewProps) {
                       <div
                         className={`text-[11px] font-semibold ${
                           item.discriminationCategory === 'Baik'
-                            ? 'text-emerald-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : item.discriminationCategory === 'Cukup'
-                            ? 'text-blue-700'
+                            ? 'text-blue-700 dark:text-blue-400'
                             : item.discriminationCategory === 'Perlu Revisi'
-                            ? 'text-red-700'
-                            : 'text-slate-400'
+                            ? 'text-red-700 dark:text-red-400'
+                            : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         {item.discriminationCategory}

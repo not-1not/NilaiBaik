@@ -158,10 +158,14 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
   const handleCopyGroups = async () => {
     if (formation.groups.length === 0) return;
     const text = formatGroupsForClipboard(formation, activeClass.meta.name);
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
-    onNotify('success', 'Daftar pembagian kelompok berhasil disalin.');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+      onNotify('success', 'Daftar pembagian kelompok berhasil disalin.');
+    } catch {
+      onNotify('error', 'Gagal menyalin ke clipboard browser.');
+    }
   };
 
   const rounding = activeClass.meta.gradingConfig.roundingMode;
@@ -190,13 +194,13 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
   return (
     <div className="space-y-6">
       {/* Control Card */}
-      <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="max-w-2xl">
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Pembentukan Kelompok Belajar Seimbang
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Menyeimbangkan sebaran siswa Laki-laki (L) &amp; Perempuan (P) serta meratakan nilai rerata kelompok berdasarkan mata pelajaran yang sedang diajarkan.
             </p>
           </div>
@@ -205,11 +209,11 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
               type="button"
               onClick={handleCopyGroups}
               disabled={formation.groups.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               {copied ? (
                 <>
-                  <Check className="w-4 h-4 text-emerald-600" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   Tersalin
                 </>
               ) : (
@@ -223,17 +227,17 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
               type="button"
               onClick={() => void openFullscreen()}
               disabled={formation.groups.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0"
               title="Tampilkan pembagian kelompok dalam mode layar penuh untuk proyektor kelas"
             >
-              <Maximize2 className="w-4 h-4 text-blue-700" />
+              <Maximize2 className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Layar Penuh
             </button>
             <button
               type="button"
               onClick={() => handleGenerateClick(true)}
               disabled={activeClass.students.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <Shuffle className="w-4 h-4" />
               Bentuk Kelompok
@@ -241,11 +245,11 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-[#F8FAFC] dark:bg-[#17223B] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800">
           <div>
             <label
               htmlFor="group-subject-select"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Mata Pelajaran Acuan Nilai
             </label>
@@ -253,7 +257,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
               id="group-subject-select"
               value={selectedSubject?.id ?? ''}
               onChange={(e) => setSelectedSubjectId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               {activeClass.subjects.length === 0 ? (
                 <option value="">Belum ada mata pelajaran</option>
@@ -270,7 +274,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
           <div>
             <label
               htmlFor="group-count-input"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Jumlah Kelompok
             </label>
@@ -286,14 +290,14 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                   Math.max(2, Math.min(Math.max(2, activeClass.students.length), parsed || 2))
                 );
               }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums text-slate-900"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
           <div>
             <label
               htmlFor="group-mode-select"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Metode Pembagian
             </label>
@@ -301,7 +305,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
               id="group-mode-select"
               value={groupMode}
               onChange={(e) => setGroupMode(e.target.value as GroupFormationMode)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               <option value="balanced_subject_gender">
                 Seimbang Gender (L/P) &amp; Nilai Mapel
@@ -314,29 +318,29 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
         {/* Balance Metrics Strip */}
         {activeClass.students.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
-              <div className="text-slate-500">Dasar Nilai Mapel</div>
-              <div className="font-bold text-slate-900 mt-0.5 truncate">
+            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+              <div className="text-slate-500 dark:text-slate-400">Dasar Nilai Mapel</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
                 {formation.subjectName}
               </div>
             </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 tabular-nums">
-              <div className="text-slate-500">Komposisi Kelas</div>
-              <div className="font-bold text-slate-900 mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 tabular-nums">
+              <div className="text-slate-500 dark:text-slate-400">Komposisi Kelas</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                 {activeClass.students.length} Siswa ({totalMale} L · {totalFemale} P)
               </div>
             </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 tabular-nums">
-              <div className="text-slate-500">Rerata Nilai Mapel &amp; Selisih</div>
-              <div className="font-bold text-blue-800 mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 tabular-nums">
+              <div className="text-slate-500 dark:text-slate-400">Rerata Nilai Mapel &amp; Selisih</div>
+              <div className="font-bold text-blue-800 dark:text-blue-400 mt-0.5">
                 {formation.overallAverage !== null
                   ? `Rerata ${formation.overallAverage.toFixed(1)} · Selisih ${formation.averageSpread.toFixed(1)}`
                   : 'Belum ada nilai terisi'}
               </div>
             </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 tabular-nums">
-              <div className="text-slate-500">Keseimbangan Gender L/P</div>
-              <div className="font-bold text-emerald-700 mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 tabular-nums">
+              <div className="text-slate-500 dark:text-slate-400">Keseimbangan Gender L/P</div>
+              <div className="font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
                 Selisih maks {formation.maxMaleDiff} L · {formation.maxFemaleDiff} P
               </div>
             </div>
@@ -346,12 +350,12 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
 
       {/* Groups Grid */}
       {activeClass.students.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
-          <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-          <h3 className="text-base font-bold text-slate-800">
+        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 py-14 px-6 text-center shadow-xs">
+          <Users className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+          <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
             Belum Ada Data Siswa
           </h3>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Tambahkan siswa pada menu Data Siswa untuk mulai membentuk kelompok belajar.
           </p>
         </div>
@@ -360,18 +364,18 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
           {formation.groups.map((grp) => (
             <section
               key={grp.index}
-              className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden flex flex-col"
+              className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs overflow-hidden flex flex-col"
             >
-              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="px-4 py-3 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">{grp.name}</h3>
-                  <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{grp.name}</h3>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                     {grp.members.length} siswa · {grp.maleCount} L · {grp.femaleCount} P
                   </div>
                 </div>
                 <div className="text-right tabular-nums">
-                  <div className="text-[11px] text-slate-500">Rerata Nilai</div>
-                  <div className="font-mono text-sm font-bold text-blue-800">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Rerata Nilai</div>
+                  <div className="font-mono text-sm font-bold text-blue-800 dark:text-blue-400">
                     {grp.averageScore !== null
                       ? formatScoreDisplay(grp.averageScore, rounding)
                       : '–'}
@@ -379,17 +383,17 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                 </div>
               </div>
 
-              <ul className="divide-y divide-slate-100 flex-1">
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1">
                 {grp.members.map((member, mIdx) => (
                   <li
                     key={member.student.id}
                     className="px-4 py-2.5 flex items-center justify-between gap-2 text-sm"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-mono text-slate-400 w-5 tabular-nums shrink-0">
+                      <span className="text-xs font-mono text-slate-400 dark:text-slate-500 w-5 tabular-nums shrink-0">
                         {mIdx + 1}.
                       </span>
-                      <span className="font-medium text-slate-800 truncate">
+                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
                         {member.student.name}
                       </span>
                     </div>
@@ -397,13 +401,13 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                       <span
                         className={`font-semibold ${
                           member.student.gender === 'L'
-                            ? 'text-blue-700'
-                            : 'text-rose-700'
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-rose-700 dark:text-rose-400'
                         }`}
                       >
                         {member.student.gender}
                       </span>
-                      <span className="font-mono font-bold text-slate-900 w-9 text-right">
+                      <span className="font-mono font-bold text-slate-900 dark:text-slate-100 w-9 text-right">
                         {member.score !== null
                           ? formatScoreDisplay(member.score, rounding)
                           : '–'}
@@ -438,7 +442,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
             className={
               isFullscreen
                 ? 'w-full h-full flex flex-col overflow-hidden'
-                : 'w-full h-full max-w-[1600px] bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden'
+                : 'w-full h-full max-w-[1600px] bg-slate-50 dark:bg-[#111A2E] text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden'
             }
           >
             {/* Projection Header */}
@@ -463,7 +467,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                 <button
                   type="button"
                   onClick={() => handleGenerateClick(false)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <Shuffle className="w-4 h-4" />
                   Acak Ulang
@@ -471,7 +475,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                 <button
                   type="button"
                   onClick={handleCopyGroups}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   {copied ? (
                     <>
@@ -487,7 +491,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                   <button
                     type="button"
                     onClick={switchToPopup}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                   >
                     <Minimize2 className="w-4 h-4" />
                     Keluar Layar Penuh
@@ -496,7 +500,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                   <button
                     type="button"
                     onClick={() => void openFullscreen()}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                   >
                     <Maximize2 className="w-4 h-4" />
                     Layar Penuh
@@ -506,7 +510,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                   type="button"
                   onClick={closeOverlay}
                   aria-label="Tutup tampilan kelompok"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-red-950/60 hover:border-red-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-red-950/60 hover:border-red-700 text-slate-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <X className="w-4 h-4" />
                   Tutup
@@ -517,7 +521,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
             {/* Large Readable Groups Grid */}
             <div
               className={`flex-1 overflow-y-auto p-4 sm:p-7 ${
-                isFullscreen ? 'bg-[#0F172A]' : 'bg-slate-100'
+                isFullscreen ? 'bg-[#0F172A]' : 'bg-slate-100 dark:bg-[#0B1120]'
               }`}
             >
               <div className={`grid ${projectionGridCols} gap-4 sm:gap-6`}>
@@ -530,7 +534,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                       className={`rounded-2xl border overflow-hidden flex flex-col shadow-md ${
                         isFullscreen
                           ? 'bg-slate-900 border-slate-700 text-white'
-                          : 'bg-white border-slate-200 text-slate-900'
+                          : 'bg-white dark:bg-[#17223B] border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100'
                       }`}
                     >
                       <div
@@ -546,7 +550,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
 
                       <ul
                         className={`divide-y flex-1 ${
-                          isFullscreen ? 'divide-slate-800' : 'divide-slate-100'
+                          isFullscreen ? 'divide-slate-800' : 'divide-slate-100 dark:divide-slate-800'
                         }`}
                       >
                         {grp.members.map((member, mIdx) => (
@@ -557,14 +561,14 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                             <div className="flex items-baseline gap-3 min-w-0">
                               <span
                                 className={`font-mono text-sm sm:text-base font-bold tabular-nums shrink-0 ${
-                                  isFullscreen ? 'text-slate-400' : 'text-slate-400'
+                                  isFullscreen ? 'text-slate-400' : 'text-slate-400 dark:text-slate-500'
                                 }`}
                               >
                                 {mIdx + 1}.
                               </span>
                               <span
                                 className={`${memberNameSizeClass} font-bold leading-snug break-words ${
-                                  isFullscreen ? 'text-white' : 'text-slate-900'
+                                  isFullscreen ? 'text-white' : 'text-slate-900 dark:text-slate-100'
                                 }`}
                               >
                                 {member.student.name}
@@ -575,10 +579,10 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
                                 member.student.gender === 'L'
                                   ? isFullscreen
                                     ? 'text-blue-300'
-                                    : 'text-blue-700'
+                                    : 'text-blue-700 dark:text-blue-300'
                                   : isFullscreen
                                   ? 'text-rose-300'
-                                  : 'text-rose-700'
+                                  : 'text-rose-700 dark:text-rose-300'
                               }`}
                             >
                               {member.student.gender}

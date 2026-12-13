@@ -120,12 +120,12 @@ export function KatrolView({
 
   if (!subject || activeClass.students.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
-        <SlidersHorizontal className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-        <h2 className="text-base font-bold text-slate-800">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs py-14 px-6 text-center">
+        <SlidersHorizontal className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">
           Belum Ada Data untuk Dikatrol
         </h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Pastikan data siswa, mata pelajaran, dan nilai sudah tersedia terlebih dahulu.
         </p>
       </div>
@@ -140,6 +140,11 @@ export function KatrolView({
     { key: 'ASTS', label: 'ASTS (Sumatif Tengah Semester)' },
     { key: 'ASAS', label: 'ASAS (Sumatif Akhir Semester)' },
   ];
+  const effectiveQuickTargetCol: AssessmentColumnKey = availableColumns.some(
+    (c) => c.key === katrolQuick.targetColumn
+  )
+    ? katrolQuick.targetColumn
+    : 'ASTS';
 
   const getRawColumnValue = (studentId: string, colKey: AssessmentColumnKey): number | null => {
     const entry = sheet?.gradesByStudent?.[studentId] ?? DEFAULT_SCORE_ENTRY();
@@ -152,17 +157,17 @@ export function KatrolView({
   return (
     <div className="space-y-6">
       {/* Subject Selector + Mode Switch */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2">
           {activeClass.subjects.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setSelectedSubjectId(s.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 s.id === subject.id
-                  ? 'bg-blue-700 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-[#0F172A] dark:bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700'
               }`}
             >
               {s.name}
@@ -170,14 +175,14 @@ export function KatrolView({
           ))}
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start lg:self-auto">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100/90 dark:bg-slate-800/90 rounded-xl self-start lg:self-auto">
           <button
             type="button"
             onClick={() => setMode('final')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               mode === 'final'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -186,10 +191,10 @@ export function KatrolView({
           <button
             type="button"
             onClick={() => setMode('quick')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               mode === 'quick'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
@@ -199,22 +204,22 @@ export function KatrolView({
       </div>
 
       {/* Simulation Impact Strip */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 sm:p-5 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
         <div>
-          <span className="text-slate-500">Rata-rata Kelas Awal</span>
-          <div className="text-lg font-bold font-mono text-slate-800 tabular-nums mt-0.5">
+          <span className="text-slate-500 dark:text-slate-400">Rata-rata Kelas Awal</span>
+          <div className="text-lg font-bold font-mono text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
             {impactStats.avgRaw !== null ? formatScoreDisplay(impactStats.avgRaw, rounding) : '–'}
           </div>
         </div>
         <div>
-          <span className="text-slate-500">Simulasi Rata-rata Setelah Katrol</span>
-          <div className="text-lg font-bold font-mono text-blue-700 tabular-nums mt-0.5">
+          <span className="text-slate-500 dark:text-slate-400">Simulasi Rata-rata Setelah Katrol</span>
+          <div className="text-lg font-bold font-mono text-blue-700 dark:text-blue-400 tabular-nums mt-0.5">
             {impactStats.avgNew !== null ? formatScoreDisplay(impactStats.avgNew, rounding) : '–'}
           </div>
         </div>
         <div>
-          <span className="text-slate-500">Siswa Terbantu Mencapai KKTP ({subject.kktp})</span>
-          <div className="text-lg font-bold font-mono text-emerald-700 tabular-nums mt-0.5">
+          <span className="text-slate-500 dark:text-slate-400">Siswa Terbantu Mencapai KKTP ({subject.kktp})</span>
+          <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
             +{impactStats.helpedPass} Siswa
           </div>
         </div>
@@ -223,20 +228,20 @@ export function KatrolView({
       {mode === 'final' ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* Config Panel */}
-          <section className="xl:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5 self-start">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+          <section className="xl:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-5 self-start">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Katrol Nilai Akhir · {subject.name}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Menjaga peringkat tetap adil tanpa menurunkan nilai asli siswa.
                 </p>
               </div>
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-semibold text-slate-700">
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Pilih Metode Katrol
               </span>
               <div className="grid grid-cols-1 gap-2">
@@ -272,14 +277,14 @@ export function KatrolView({
                         katrolFinal: { ...katrolFinal, method: m.id },
                       })
                     }
-                    className={`p-3 rounded-lg border text-left transition-colors ${
+                    className={`p-3 rounded-xl border text-left transition-colors ${
                       katrolFinal.method === m.id
-                        ? 'border-blue-700 bg-blue-50/70'
-                        : 'border-slate-200 hover:bg-slate-50'
+                        ? 'border-blue-700 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
+                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    <div className="text-sm font-semibold text-slate-900">{m.title}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">{m.desc}</div>
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{m.title}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{m.desc}</div>
                   </button>
                 ))}
               </div>
@@ -287,9 +292,9 @@ export function KatrolView({
 
             {/* Method-specific Parameters */}
             {katrolFinal.method === 'to_kktp' && (
-              <div className="space-y-3 p-4 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="space-y-3 p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Target KKTP
                   </label>
                   <input
@@ -297,19 +302,22 @@ export function KatrolView({
                     min={0}
                     max={100}
                     value={katrolFinal.kktpTarget}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
                         katrolFinal: {
                           ...katrolFinal,
-                          kktpTarget: Math.max(0, Math.min(100, Number(e.target.value))),
+                          kktpTarget: Number.isFinite(val)
+                            ? Math.max(0, Math.min(100, val))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <div className="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                  <div className="flex justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     <span>Persentase Kenaikan Menuju KKTP (Alpha)</span>
                     <span className="font-mono tabular-nums">
                       {Math.round(katrolFinal.alpha * 100)}%
@@ -321,21 +329,27 @@ export function KatrolView({
                     max={1}
                     step={0.05}
                     value={katrolFinal.alpha}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
-                        katrolFinal: { ...katrolFinal, alpha: Number(e.target.value) },
-                      })
-                    }
-                    className="w-full accent-blue-700"
+                        katrolFinal: {
+                          ...katrolFinal,
+                          alpha: Number.isFinite(val)
+                            ? Math.max(0.1, Math.min(1, val))
+                            : katrolFinal.alpha,
+                        },
+                      });
+                    }}
+                    className="w-full accent-blue-700 dark:accent-blue-500"
                   />
                 </div>
               </div>
             )}
 
             {katrolFinal.method === 'tiered' && (
-              <div className="grid grid-cols-3 gap-3 p-4 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="grid grid-cols-3 gap-3 p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     &lt; KKTP - 15
                   </label>
                   <input
@@ -343,19 +357,22 @@ export function KatrolView({
                     min={0}
                     max={40}
                     value={katrolFinal.tierLowBoost}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
                         katrolFinal: {
                           ...katrolFinal,
-                          tierLowBoost: Math.max(0, Number(e.target.value)),
+                          tierLowBoost: Number.isFinite(val)
+                            ? Math.max(0, Math.min(40, val))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     &lt; KKTP
                   </label>
                   <input
@@ -363,19 +380,22 @@ export function KatrolView({
                     min={0}
                     max={40}
                     value={katrolFinal.tierMidBoost}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
                         katrolFinal: {
                           ...katrolFinal,
-                          tierMidBoost: Math.max(0, Number(e.target.value)),
+                          tierMidBoost: Number.isFinite(val)
+                            ? Math.max(0, Math.min(40, val))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     ≥ KKTP
                   </label>
                   <input
@@ -383,24 +403,27 @@ export function KatrolView({
                     min={0}
                     max={40}
                     value={katrolFinal.tierHighBoost}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
                         katrolFinal: {
                           ...katrolFinal,
-                          tierHighBoost: Math.max(0, Number(e.target.value)),
+                          tierHighBoost: Number.isFinite(val)
+                            ? Math.max(0, Math.min(40, val))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
             )}
 
             {katrolFinal.method === 'proportional' && (
-              <div className="grid grid-cols-2 gap-3 p-4 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Target Nilai Minimum
                   </label>
                   <input
@@ -408,19 +431,22 @@ export function KatrolView({
                     min={0}
                     max={95}
                     value={katrolFinal.propMinTarget}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
                         katrolFinal: {
                           ...katrolFinal,
-                          propMinTarget: Math.max(0, Math.min(95, Number(e.target.value))),
+                          propMinTarget: Number.isFinite(val)
+                            ? Math.max(0, Math.min(95, val))
+                            : 0,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Target Nilai Maksimum
                   </label>
                   <input
@@ -428,23 +454,26 @@ export function KatrolView({
                     min={50}
                     max={100}
                     value={katrolFinal.propMaxTarget}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       updateSheetKatrol({
                         katrolFinal: {
                           ...katrolFinal,
-                          propMaxTarget: Math.max(50, Math.min(100, Number(e.target.value))),
+                          propMaxTarget: Number.isFinite(val)
+                            ? Math.max(50, Math.min(100, val))
+                            : 50,
                         },
-                      })
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums"
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
             )}
 
             {katrolFinal.method === 'manual' && (
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Tambahan Poin Seragam
                 </label>
                 <input
@@ -452,15 +481,18 @@ export function KatrolView({
                   min={0}
                   max={50}
                   value={katrolFinal.manualBoost}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
                     updateSheetKatrol({
                       katrolFinal: {
                         ...katrolFinal,
-                        manualBoost: Math.max(0, Number(e.target.value)),
+                        manualBoost: Number.isFinite(val)
+                          ? Math.max(0, Math.min(50, val))
+                          : 0,
                       },
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums"
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             )}
@@ -474,7 +506,7 @@ export function KatrolView({
                   });
                   onNotify('info', 'Pengaturan Katrol Nilai Akhir direset.');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset
@@ -495,8 +527,8 @@ export function KatrolView({
                 }}
                 className={`px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 ${
                   katrolFinal.enabled
-                    ? 'bg-slate-700 hover:bg-slate-800'
-                    : 'bg-blue-700 hover:bg-blue-800'
+                    ? 'bg-slate-700 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600'
+                    : 'bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500'
                 }`}
               >
                 {katrolFinal.enabled ? 'Nonaktifkan Katrol' : 'Terapkan ke Nilai Akhir'}
@@ -505,21 +537,21 @@ export function KatrolView({
           </section>
 
           {/* Preview Table */}
-          <section className="xl:col-span-7 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
+          <section className="xl:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Pratinjau Perbandingan Nilai · {subject.name}
               </h3>
-              <span className="text-xs font-semibold text-slate-600">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Status:{' '}
-                <strong className={katrolFinal.enabled ? 'text-emerald-700' : 'text-amber-700'}>
+                <strong className={katrolFinal.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>
                   {katrolFinal.enabled ? 'Diterapkan' : 'Pratinjau (Belum Aktif)'}
                 </strong>
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-white border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <thead className="bg-white dark:bg-[#111A2E] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <tr>
                     <th className="px-4 py-3 w-10 text-center">No</th>
                     <th className="px-4 py-3">Nama Siswa</th>
@@ -529,39 +561,39 @@ export function KatrolView({
                     <th className="px-4 py-3 text-center">Status KKTP ({subject.kktp})</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {activeClass.students.map((stu, idx) => {
                     const res = previewResults[stu.id];
                     return (
-                      <tr key={stu.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-2.5 text-center text-slate-500 tabular-nums">
+                      <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                        <td className="px-4 py-2.5 text-center text-slate-500 dark:text-slate-400 tabular-nums">
                           {idx + 1}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900">
+                        <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
                           {stu.name}
                         </td>
-                        <td className="px-4 py-2.5 text-center font-mono text-slate-600 tabular-nums">
+                        <td className="px-4 py-2.5 text-center font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                           {formatScoreDisplay(res?.rawFinal ?? null, rounding)}
                         </td>
-                        <td className="px-4 py-2.5 text-center font-mono font-bold text-blue-700 tabular-nums">
+                        <td className="px-4 py-2.5 text-center font-mono font-bold text-blue-700 dark:text-blue-400 tabular-nums">
                           {formatScoreDisplay(res?.finalScore ?? null, rounding)}
                         </td>
                         <td className="px-4 py-2.5 text-center font-mono text-xs tabular-nums">
                           {res && res.delta > 0 ? (
-                            <span className="text-emerald-700 font-semibold">
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
                               +{res.delta}
                             </span>
                           ) : (
-                            <span className="text-slate-400">0</span>
+                            <span className="text-slate-400 dark:text-slate-500">0</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-center text-xs font-semibold">
                           {res?.tuntas === null ? (
-                            <span className="text-slate-400">–</span>
+                            <span className="text-slate-400 dark:text-slate-500">–</span>
                           ) : res?.tuntas ? (
-                            <span className="text-emerald-700">Tuntas ({res.predikat})</span>
+                            <span className="text-emerald-700 dark:text-emerald-400">Tuntas ({res.predikat})</span>
                           ) : (
-                            <span className="text-red-600">Belum Tuntas</span>
+                            <span className="text-red-600 dark:text-red-400">Belum Tuntas</span>
                           )}
                         </td>
                       </tr>
@@ -575,12 +607,12 @@ export function KatrolView({
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* Quick Single-Column Katrol Config */}
-          <section className="xl:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5 self-start">
-            <div className="pb-4 border-b border-slate-100">
-              <h2 className="text-base font-bold text-slate-900">
+          <section className="xl:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-5 self-start">
+            <div className="pb-4 border-b border-slate-100 dark:border-slate-800">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Katrol Cepat 1 Penilaian · {subject.name}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Perbaiki nilai satu komponen penilaian saja (mis. ulangan ASTS atau NH tertentu yang terlalu sulit).
               </p>
             </div>
@@ -588,13 +620,13 @@ export function KatrolView({
             <div>
               <label
                 htmlFor="quick-katrol-col"
-                className="block text-xs font-semibold text-slate-700 mb-1"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
               >
                 Pilih Kolom Penilaian
               </label>
               <select
                 id="quick-katrol-col"
-                value={katrolQuick.targetColumn}
+                value={effectiveQuickTargetCol}
                 onChange={(e) =>
                   updateSheetKatrol({
                     katrolQuick: {
@@ -603,7 +635,7 @@ export function KatrolView({
                     },
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 {availableColumns.map((col) => (
                   <option key={col.key} value={col.key}>
@@ -614,7 +646,7 @@ export function KatrolView({
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-semibold text-slate-700">
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Metode Katrol Kolom
               </span>
               <div className="grid grid-cols-1 gap-2">
@@ -645,22 +677,22 @@ export function KatrolView({
                         katrolQuick: { ...katrolQuick, method: m.id },
                       })
                     }
-                    className={`p-3 rounded-lg border text-left transition-colors ${
+                    className={`p-3 rounded-xl border text-left transition-colors ${
                       katrolQuick.method === m.id
-                        ? 'border-blue-700 bg-blue-50/70'
-                        : 'border-slate-200 hover:bg-slate-50'
+                        ? 'border-blue-700 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
+                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    <div className="text-sm font-semibold text-slate-900">{m.title}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">{m.desc}</div>
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{m.title}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{m.desc}</div>
                   </button>
                 ))}
               </div>
             </div>
 
             {katrolQuick.method === 'flat_add' && (
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Tambahan Poin Kolom
                 </label>
                 <input
@@ -668,22 +700,25 @@ export function KatrolView({
                   min={0}
                   max={50}
                   value={katrolQuick.flatPoints}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
                     updateSheetKatrol({
                       katrolQuick: {
                         ...katrolQuick,
-                        flatPoints: Math.max(0, Number(e.target.value)),
+                        flatPoints: Number.isFinite(val)
+                          ? Math.max(0, Math.min(50, val))
+                          : 0,
                       },
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums"
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             )}
 
             {katrolQuick.method === 'raise_to_kktp' && (
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Target Minimal Kolom (KKTP)
                 </label>
                 <input
@@ -691,15 +726,18 @@ export function KatrolView({
                   min={0}
                   max={100}
                   value={katrolQuick.kktpTarget}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
                     updateSheetKatrol({
                       katrolQuick: {
                         ...katrolQuick,
-                        kktpTarget: Math.max(0, Math.min(100, Number(e.target.value))),
+                        kktpTarget: Number.isFinite(val)
+                          ? Math.max(0, Math.min(100, val))
+                          : 0,
                       },
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums"
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             )}
@@ -713,7 +751,7 @@ export function KatrolView({
                   });
                   onNotify('info', 'Pengaturan Katrol Cepat direset.');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset
@@ -722,19 +760,23 @@ export function KatrolView({
                 type="button"
                 onClick={() => {
                   updateSheetKatrol({
-                    katrolQuick: { ...katrolQuick, enabled: !katrolQuick.enabled },
+                    katrolQuick: {
+                      ...katrolQuick,
+                      targetColumn: effectiveQuickTargetCol,
+                      enabled: !katrolQuick.enabled,
+                    },
                   });
                   onNotify(
                     'success',
                     !katrolQuick.enabled
-                      ? `Katrol Cepat (${katrolQuick.targetColumn}) diterapkan.`
+                      ? `Katrol Cepat (${effectiveQuickTargetCol}) diterapkan.`
                       : 'Katrol Cepat dinonaktifkan.'
                   );
                 }}
                 className={`px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 ${
                   katrolQuick.enabled
-                    ? 'bg-slate-700 hover:bg-slate-800'
-                    : 'bg-blue-700 hover:bg-blue-800'
+                    ? 'bg-slate-700 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600'
+                    : 'bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500'
                 }`}
               >
                 {katrolQuick.enabled ? 'Nonaktifkan Katrol Cepat' : 'Terapkan Katrol Cepat'}
@@ -743,41 +785,45 @@ export function KatrolView({
           </section>
 
           {/* Quick Preview Table */}
-          <section className="xl:col-span-7 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                Pratinjau Katrol Kolom {katrolQuick.targetColumn}
+          <section className="xl:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Pratinjau Katrol Kolom {effectiveQuickTargetCol}
               </h3>
-              <span className="text-xs font-semibold text-slate-600">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Status:{' '}
-                <strong className={katrolQuick.enabled ? 'text-emerald-700' : 'text-amber-700'}>
+                <strong className={katrolQuick.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>
                   {katrolQuick.enabled ? 'Diterapkan' : 'Pratinjau (Belum Aktif)'}
                 </strong>
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
-                <thead className="bg-white border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <thead className="bg-white dark:bg-[#111A2E] border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <tr>
                     <th className="px-4 py-3 w-10 text-center">No</th>
                     <th className="px-4 py-3">Nama Siswa</th>
                     <th className="px-4 py-3 text-center">
-                      {katrolQuick.targetColumn} Asli
+                      {effectiveQuickTargetCol} Asli
                     </th>
                     <th className="px-4 py-3 text-center">
-                      {katrolQuick.targetColumn} Katrol
+                      {effectiveQuickTargetCol} Katrol
                     </th>
                     <th className="px-4 py-3 text-center">Selisih</th>
                     <th className="px-4 py-3 text-center">Dampak Nilai Akhir</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {activeClass.students.map((stu, idx) => {
-                    const rawCol = getRawColumnValue(stu.id, katrolQuick.targetColumn);
+                    const rawCol = getRawColumnValue(stu.id, effectiveQuickTargetCol);
                     const adjustedCol = calculateQuickAdjustedColumnValue(
                       rawCol,
-                      katrolQuick.targetColumn,
-                      { ...katrolQuick, enabled: true }
+                      effectiveQuickTargetCol,
+                      {
+                        ...katrolQuick,
+                        targetColumn: effectiveQuickTargetCol,
+                        enabled: true,
+                      }
                     );
                     const adjustedRounded =
                       adjustedCol !== null ? roundScore(adjustedCol, rounding) : null;
@@ -787,27 +833,27 @@ export function KatrolView({
                         : 0;
                     const res = quickPreviewResults[stu.id];
                     return (
-                      <tr key={stu.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-2.5 text-center text-slate-500 tabular-nums">
+                      <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                        <td className="px-4 py-2.5 text-center text-slate-500 dark:text-slate-400 tabular-nums">
                           {idx + 1}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900">
+                        <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
                           {stu.name}
                         </td>
-                        <td className="px-4 py-2.5 text-center font-mono text-slate-600 tabular-nums">
+                        <td className="px-4 py-2.5 text-center font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                           {formatScoreDisplay(rawCol, rounding)}
                         </td>
-                        <td className="px-4 py-2.5 text-center font-mono font-bold text-blue-700 tabular-nums">
+                        <td className="px-4 py-2.5 text-center font-mono font-bold text-blue-700 dark:text-blue-400 tabular-nums">
                           {formatScoreDisplay(adjustedRounded, rounding)}
                         </td>
                         <td className="px-4 py-2.5 text-center font-mono text-xs tabular-nums">
                           {diff > 0 ? (
-                            <span className="text-emerald-700 font-semibold">+{diff}</span>
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">+{diff}</span>
                           ) : (
-                            <span className="text-slate-400">0</span>
+                            <span className="text-slate-400 dark:text-slate-500">0</span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-900 tabular-nums">
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                           {formatScoreDisplay(res?.finalScore ?? null, rounding)}
                         </td>
                       </tr>

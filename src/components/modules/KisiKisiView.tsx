@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Sparkles } from 'lucide-react';
+import { BookOpen, Check, Copy, Sparkles } from 'lucide-react';
 import type { ClassBundle } from '../../types/nilai';
 
 interface KisiKisiViewProps {
@@ -121,14 +121,28 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
     }
   };
 
+  if (!kisiSubject) {
+    return (
+      <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 py-14 px-6 text-center shadow-xs">
+        <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100">
+          Belum Ada Mata Pelajaran
+        </h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          Tambahkan mata pelajaran terlebih dahulu pada menu Mata Pelajaran &amp; KKTP untuk menyusun kisi-kisi soal.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <section className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4 self-start">
+      <section className="lg:col-span-5 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4 self-start">
         <div>
-          <h2 className="text-base font-bold text-slate-900">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Pembuat Kisi-Kisi &amp; Soal Otomatis
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Petakan Tujuan Pembelajaran (TP) ke sebaran nomor soal dan susun naskah soal siap cetak.
           </p>
         </div>
@@ -136,7 +150,7 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
         <div>
           <label
             htmlFor="kisi-subject"
-            className="block text-xs font-semibold text-slate-700 mb-1"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
           >
             Mata Pelajaran
           </label>
@@ -144,7 +158,7 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
             id="kisi-subject"
             value={kisiSubject?.id ?? ''}
             onChange={(e) => setKisiSubjectId(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             {activeClass.subjects.map((s) => (
               <option key={s.id} value={s.id}>
@@ -157,7 +171,7 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
         <div>
           <label
             htmlFor="kisi-exam-type"
-            className="block text-xs font-semibold text-slate-700 mb-1"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
           >
             Jenis Asesmen
           </label>
@@ -167,7 +181,7 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
             onChange={(e) =>
               setExamType(e.target.value as 'Sumatif Harian' | 'ASTS' | 'ASAS')
             }
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             <option value="Sumatif Harian">Sumatif Harian (UH)</option>
             <option value="ASTS">ASTS (Tengah Semester)</option>
@@ -179,7 +193,7 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
           <div>
             <label
               htmlFor="kisi-pg"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Pilihan Ganda
             </label>
@@ -189,14 +203,17 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
               min={0}
               max={50}
               value={pgCount}
-              onChange={(e) => setPgCount(parseInt(e.target.value || '0', 10))}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-mono tabular-nums"
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value || '0', 10);
+                setPgCount(Number.isFinite(parsed) ? Math.max(0, Math.min(50, parsed)) : 0);
+              }}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
           <div>
             <label
               htmlFor="kisi-isian"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Isian Singkat
             </label>
@@ -206,14 +223,17 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
               min={0}
               max={30}
               value={isianCount}
-              onChange={(e) => setIsianCount(parseInt(e.target.value || '0', 10))}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-mono tabular-nums"
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value || '0', 10);
+                setIsianCount(Number.isFinite(parsed) ? Math.max(0, Math.min(30, parsed)) : 0);
+              }}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
           <div>
             <label
               htmlFor="kisi-uraian"
-              className="block text-xs font-semibold text-slate-700 mb-1"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
             >
               Uraian
             </label>
@@ -223,30 +243,37 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
               min={0}
               max={20}
               value={uraianCount}
-              onChange={(e) => setUraianCount(parseInt(e.target.value || '0', 10))}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-mono tabular-nums"
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value || '0', 10);
+                setUraianCount(Number.isFinite(parsed) ? Math.max(0, Math.min(20, parsed)) : 0);
+              }}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
         </div>
 
-        <div className="pt-3 border-t border-slate-100 space-y-2.5">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-700">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
               Buat Naskah Soal Langsung
             </span>
             <button
               type="button"
               onClick={async () => {
-                await navigator.clipboard.writeText(kisiData.prompt);
-                setCopiedPrompt(true);
-                window.setTimeout(() => setCopiedPrompt(false), 1800);
-                onNotify('success', 'Prompt penyusun soal disalin.');
+                try {
+                  await navigator.clipboard.writeText(kisiData.prompt);
+                  setCopiedPrompt(true);
+                  window.setTimeout(() => setCopiedPrompt(false), 1800);
+                  onNotify('success', 'Prompt penyusun soal disalin.');
+                } catch {
+                  onNotify('error', 'Gagal menyalin ke clipboard browser.');
+                }
               }}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 whitespace-nowrap"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap shrink-0"
             >
               {copiedPrompt ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" /> Prompt Tersalin
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Prompt Tersalin
                 </>
               ) : (
                 <>
@@ -259,7 +286,7 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
             type="button"
             disabled={isGeneratingExam || !kisiSubject}
             onClick={handleGenerateExamWithAi}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-700 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-4 h-4" />
             {isGeneratingExam ? 'Menyusun Soal AI...' : 'Susun Draf Soal dengan AI'}
@@ -268,18 +295,18 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
       </section>
 
       <div className="lg:col-span-7 space-y-6">
-        <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200">
-            <h3 className="text-sm font-bold text-slate-900">
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Tabel Kisi-Kisi {examType} · {kisiSubject?.name ?? '-'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Otomatis memetakan Tujuan Pembelajaran (TP) aktif ke sebaran nomor soal.
             </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs sm:text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+              <thead className="bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
                 <tr>
                   <th className="px-4 py-3 w-12 text-center">No</th>
                   <th className="px-4 py-3">Tujuan Pembelajaran (TP)</th>
@@ -288,18 +315,18 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
                   <th className="px-4 py-3 text-center">No. Soal</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {kisiData.rows.map((row) => (
                   <tr key={row.no}>
-                    <td className="px-4 py-2.5 text-center tabular-nums text-slate-500">
+                    <td className="px-4 py-2.5 text-center tabular-nums text-slate-500 dark:text-slate-400">
                       {row.no}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-800">{row.tp}</td>
-                    <td className="px-4 py-2.5 font-medium text-slate-700">
+                    <td className="px-4 py-2.5 text-slate-800 dark:text-slate-200">{row.tp}</td>
+                    <td className="px-4 py-2.5 font-medium text-slate-700 dark:text-slate-300">
                       {row.bentuk}
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-slate-500">{row.level}</td>
-                    <td className="px-4 py-2.5 text-center font-mono font-bold text-blue-800 tabular-nums">
+                    <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">{row.level}</td>
+                    <td className="px-4 py-2.5 text-center font-mono font-bold text-blue-800 dark:text-blue-400 tabular-nums">
                       {row.nomorSoal}
                     </td>
                   </tr>
@@ -310,24 +337,28 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
         </section>
 
         {aiExamDraft && (
-          <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
+          <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Hasil Draf Naskah Soal AI
               </h3>
               <button
                 type="button"
                 onClick={async () => {
-                  await navigator.clipboard.writeText(aiExamDraft);
-                  onNotify('success', 'Naskah soal disalin ke clipboard.');
+                  try {
+                    await navigator.clipboard.writeText(aiExamDraft);
+                    onNotify('success', 'Naskah soal disalin ke clipboard.');
+                  } catch {
+                    onNotify('error', 'Gagal menyalin ke clipboard browser.');
+                  }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
               >
                 <Copy className="w-3.5 h-3.5" />
                 Salin Naskah
               </button>
             </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs sm:text-sm text-slate-800 whitespace-pre-wrap max-h-96 overflow-y-auto leading-relaxed">
+            <div className="bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-xs sm:text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap max-h-96 overflow-y-auto leading-relaxed">
               {aiExamDraft}
             </div>
           </section>
