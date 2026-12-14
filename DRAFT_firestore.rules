@@ -50,7 +50,7 @@ service cloud.firestore {
 
     function isValidClass(data, userId, classId) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'phase', 'schoolIdentity', 'classIdentity', 'gradingConfig', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'phase', 'schoolIdentity', 'classIdentity', 'gradingConfig', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'phase', 'schoolIdentity', 'classIdentity', 'gradingConfig', 'reminders', 'createdAt', 'updatedAt'])
         && data.id == classId
         && data.ownerId == userId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
@@ -58,13 +58,14 @@ service cloud.firestore {
         && data.schoolIdentity is map && data.schoolIdentity.keys().size() <= 15
         && data.classIdentity is map && data.classIdentity.keys().size() <= 15
         && data.gradingConfig is map && data.gradingConfig.keys().size() <= 10
+        && (!data.keys().hasAny(['reminders']) || (data.reminders is list && data.reminders.size() <= 100))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidStudent(data, userId, classId, studentId) {
       return data.keys().hasAll(['id', 'ownerId', 'classId', 'orderIndex', 'nis', 'nisn', 'name', 'gender', 'attendanceByMonth', 'p5Dimensions', 'positiveTags', 'improvementTags', 'homeroomNote', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'classId', 'orderIndex', 'nis', 'nisn', 'name', 'gender', 'attendanceByMonth', 'p5Dimensions', 'positiveTags', 'improvementTags', 'homeroomNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'classId', 'orderIndex', 'nis', 'nisn', 'name', 'gender', 'attendanceByMonth', 'p5Dimensions', 'positiveTags', 'improvementTags', 'homeroomNote', 'ekskulRecords', 'achievements', 'createdAt', 'updatedAt'])
         && data.id == studentId
         && data.ownerId == userId
         && data.classId == classId
@@ -81,6 +82,8 @@ service cloud.firestore {
         && data.improvementTags is list && data.improvementTags.size() <= 15
         && (data.improvementTags.size() == 0 || data.improvementTags[0] is string)
         && data.homeroomNote is string && data.homeroomNote.size() <= 1200
+        && (!data.keys().hasAny(['ekskulRecords']) || (data.ekskulRecords is list && data.ekskulRecords.size() <= 15))
+        && (!data.keys().hasAny(['achievements']) || (data.achievements is list && data.achievements.size() <= 20))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -102,13 +105,26 @@ service cloud.firestore {
 
     function isValidScoreSheet(data, userId, classId, subjectId) {
       return data.keys().hasAll(['subjectId', 'ownerId', 'classId', 'gradesByStudent', 'katrolFinal', 'katrolQuick', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['subjectId', 'ownerId', 'classId', 'gradesByStudent', 'katrolFinal', 'katrolQuick', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['subjectId', 'ownerId', 'classId', 'gradesByStudent', 'katrolFinal', 'katrolQuick', 'reverseGrading', 'eraporDescriptions', 'createdAt', 'updatedAt'])
         && data.subjectId == subjectId
         && data.ownerId == userId
         && data.classId == classId
         && data.gradesByStudent is map && data.gradesByStudent.keys().size() <= 120
         && data.katrolFinal is map && data.katrolFinal.keys().size() <= 15
         && data.katrolQuick is map && data.katrolQuick.keys().size() <= 15
+        && (!data.keys().hasAny(['reverseGrading']) || (data.reverseGrading is map && data.reverseGrading.keys().size() <= 10))
+        && (!data.keys().hasAny(['eraporDescriptions']) || (data.eraporDescriptions is map && data.eraporDescriptions.keys().size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaporTemplateSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'activeTemplateId', 'customTemplates', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'activeTemplateId', 'customTemplates', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.activeTemplateId is string && data.activeTemplateId.size() >= 1 && data.activeTemplateId.size() <= 128
+        && data.customTemplates is list && data.customTemplates.size() <= 40
+        && (data.customTemplates.size() == 0 || data.customTemplates[0] is map)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -146,6 +162,21 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      match /settings/raporTemplates {
+        allow get: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidRaporTemplateSettings(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidRaporTemplateSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['activeTemplateId', 'customTemplates', 'updatedAt']);
+        allow delete: if isOwner(userId);
+      }
+
       match /classes/{classId} {
         allow get: if isOwner(userId) && isValidId(classId);
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
@@ -159,7 +190,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phase', 'schoolIdentity', 'classIdentity', 'gradingConfig', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phase', 'schoolIdentity', 'classIdentity', 'gradingConfig', 'reminders', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(classId);
 
         match /students/{studentId} {
@@ -177,7 +208,7 @@ service cloud.firestore {
             && incoming().classId == existing().classId
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'nis', 'nisn', 'name', 'gender', 'attendanceByMonth', 'p5Dimensions', 'positiveTags', 'improvementTags', 'homeroomNote', 'updatedAt']);
+            && incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'nis', 'nisn', 'name', 'gender', 'attendanceByMonth', 'p5Dimensions', 'positiveTags', 'improvementTags', 'homeroomNote', 'ekskulRecords', 'achievements', 'updatedAt']);
           allow delete: if isOwner(userId) && isValidId(classId) && isValidId(studentId);
         }
 
@@ -215,7 +246,7 @@ service cloud.firestore {
             && incoming().classId == existing().classId
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['gradesByStudent', 'katrolFinal', 'katrolQuick', 'updatedAt']);
+            && incoming().diff(existing()).affectedKeys().hasOnly(['gradesByStudent', 'katrolFinal', 'katrolQuick', 'reverseGrading', 'eraporDescriptions', 'updatedAt']);
           allow delete: if isOwner(userId) && isValidId(classId) && isValidId(subjectId);
         }
       }

@@ -60,15 +60,26 @@ export function RaporTemplateModal({
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [ocrResult, setOcrResult] = useState<RaporTemplateConfig | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    const found =
-      templates.find((t) => t.id === activeTemplateId) ??
-      BUILTIN_RAPOR_TEMPLATES[0];
-    setDraft(found);
-    setOcrError(null);
-  }, [open, activeTemplateId, templates]);
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    const draftStillExists = templates.some((t) => t.id === draft.id);
+    if (justOpened || !draftStillExists) {
+      const found =
+        templates.find((t) => t.id === activeTemplateId) ??
+        BUILTIN_RAPOR_TEMPLATES[0];
+      setDraft(found);
+      if (justOpened) {
+        setOcrError(null);
+      }
+    }
+  }, [open, activeTemplateId, templates, draft.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,10 +112,22 @@ export function RaporTemplateModal({
           fileName,
         }),
       });
-      const payload = (await response.json()) as {
-        template?: RaporTemplateConfig;
-        error?: string;
-      };
+      const rawText = await response.text();
+      let payload: { template?: RaporTemplateConfig; error?: string } = {};
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText) as {
+            template?: RaporTemplateConfig;
+            error?: string;
+          };
+        } catch {
+          throw new Error(
+            response.status === 413
+              ? 'Ukuran file melebihi batas maksimal server (15 MB).'
+              : `Respons server OCR tidak valid (status ${response.status}).`
+          );
+        }
+      }
       if (!response.ok || !payload.template) {
         throw new Error(
           payload.error || 'Gagal mengekstrak desain rapor dari file.'
@@ -166,7 +189,19 @@ export function RaporTemplateModal({
       if (!res.ok) {
         throw new Error('File contoh PDF rapor tidak ditemukan di server.');
       }
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
       const buf = await res.arrayBuffer();
+      const head = new Uint8Array(buf.slice(0, 4));
+      const isPdfMagic =
+        head[0] === 0x25 &&
+        head[1] === 0x50 &&
+        head[2] === 0x44 &&
+        head[3] === 0x46;
+      if (!isPdfMagic && !contentType.includes('application/pdf')) {
+        throw new Error(
+          'Berkas contoh PDF tidak valid atau tidak tersedia di aset server.'
+        );
+      }
       const base64 = arrayBufferToBase64(buf);
       await runOcrExtraction(
         base64,
@@ -177,6 +212,7 @@ export function RaporTemplateModal({
       const msg =
         err instanceof Error ? err.message : 'Gagal membaca PDF contoh.';
       setOcrError(msg);
+      onNotify('error', msg);
       setOcrLoading(false);
     }
   };

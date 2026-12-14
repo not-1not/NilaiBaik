@@ -490,7 +490,7 @@ export function ReportsView({
       )}
 
       {viewMode === 'leger' && (
-        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs print:border-0 print:shadow-none">
+        <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs print:border-0 print:shadow-none print-landscape">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
               Leger Nilai Akhir · {meta.name} ({meta.phase})

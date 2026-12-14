@@ -118,3 +118,34 @@ test('buildRaporPrintModel prioritizes student-specific ekskulRecords and includ
   assert.deepEqual(model.achievements, ['Juara 1 Lomba Cerdas Cermat Kecamatan']);
 });
 
+test('buildRaporPrintModel prioritizes persisted sheet.eraporDescriptions when available', () => {
+  const bundle = createSeedClassBundle();
+  const student = bundle.students[0];
+  const subject = bundle.subjects[0];
+  const customDesc = 'Deskripsi e-Rapor khusus hasil poles AI yang tersimpan permanen.';
+
+  bundle.scores[subject.id] = {
+    ...bundle.scores[subject.id],
+    eraporDescriptions: {
+      ...(bundle.scores[subject.id]?.eraporDescriptions ?? {}),
+      [student.id]: customDesc,
+    },
+  };
+
+  const withCustom = buildRaporPrintModel(
+    student,
+    bundle,
+    PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI
+  );
+  assert.deepEqual(withCustom.subjectRows[0].competencyLines, [customDesc]);
+
+  bundle.scores[subject.id].eraporDescriptions = {};
+  const fallbackModel = buildRaporPrintModel(
+    student,
+    bundle,
+    PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI
+  );
+  assert.notEqual(fallbackModel.subjectRows[0].competencyLines[0], customDesc);
+  assert.ok(fallbackModel.subjectRows[0].competencyLines.length >= 1);
+});
+

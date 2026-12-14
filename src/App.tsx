@@ -26,17 +26,25 @@ import { useClassroomTimers } from './hooks/useClassroomTimers';
 import { useTheme } from './hooks/useTheme';
 import { formatCountdownMs } from './utils/timerUtils';
 import {
+  DEFAULT_KATROL_FINAL,
+  DEFAULT_KATROL_QUICK,
+} from './utils/calculations';
+import {
   deleteClassFromCloudSQL,
   deleteClassFromFirestore,
+  ensureUserDocs,
   fetchClassesFromCloudSQL,
   fetchRaporTemplatesFromCloudSQL,
+  fetchServerHealth,
   loadClassesFromFirestore,
+  loadRaporTemplatesFromFirestore,
   signInWithGoogleWorkspace,
   signOutGoogle,
   subscribeAuth,
   syncClassBundleToFirestore,
   syncClassesToCloudSQL,
   syncRaporTemplatesToCloudSQL,
+  syncRaporTemplatesToFirestore,
   testFirestoreConnection,
 } from './services/firebase';
 import {
@@ -167,10 +175,31 @@ function normalizeRestoredClassBundle(raw: unknown): ClassBundle | null {
             : {}),
         };
       }
+      const cleanDescriptions: Record<string, string> = {};
+      if (sheet.eraporDescriptions && typeof sheet.eraporDescriptions === 'object') {
+        for (const [stuId, descText] of Object.entries(sheet.eraporDescriptions)) {
+          if (typeof descText === 'string' && descText.trim()) {
+            cleanDescriptions[stuId] = descText.trim();
+          }
+        }
+      }
+      const subjectKktp =
+        normalizedSubjects.find((sub) => sub.id === subjId)?.kktp ?? 75;
       normalizedScores[subjId] = {
         ...sheet,
         subjectId: sheet.subjectId || subjId,
         gradesByStudent: cleanGrades,
+        ...(Object.keys(cleanDescriptions).length > 0
+          ? { eraporDescriptions: cleanDescriptions }
+          : {}),
+        katrolFinal:
+          sheet.katrolFinal && typeof sheet.katrolFinal === 'object'
+            ? { ...DEFAULT_KATROL_FINAL(subjectKktp), ...sheet.katrolFinal }
+            : DEFAULT_KATROL_FINAL(subjectKktp),
+        katrolQuick:
+          sheet.katrolQuick && typeof sheet.katrolQuick === 'object'
+            ? { ...DEFAULT_KATROL_QUICK(subjectKktp), ...sheet.katrolQuick }
+            : DEFAULT_KATROL_QUICK(subjectKktp),
       };
     }
   }
@@ -199,6 +228,49 @@ function normalizeRestoredClassBundle(raw: unknown): ClassBundle | null {
   };
 }
 
+function mergeTemplateStores(
+  stores: (RaporTemplateStore | null | undefined)[]
+): RaporTemplateStore | null {
+  const valid = stores.filter(
+    (s): s is RaporTemplateStore => Boolean(s && Array.isArray(s.customTemplates))
+  );
+  if (valid.length === 0) return null;
+
+  const byId = new Map<string, RaporTemplateConfig>();
+  let activeId = '';
+  for (const st of valid) {
+    if (st.activeTemplateId) activeId = st.activeTemplateId;
+    for (const rawTpl of st.customTemplates) {
+      const normalized = normalizeRaporTemplate(
+        rawTpl as unknown as Record<string, unknown>
+      );
+      const existing = byId.get(normalized.id);
+      if (!existing) {
+        byId.set(normalized.id, normalized);
+      } else {
+        const tA = new Date(existing.updatedAt || 0).getTime();
+        const tB = new Date(normalized.updatedAt || 0).getTime();
+        if (tB >= tA) {
+          byId.set(normalized.id, normalized);
+        }
+      }
+    }
+  }
+
+  const customTemplates = Array.from(byId.values());
+  const validIds = new Set([
+    ...BUILTIN_RAPOR_TEMPLATES.map((t) => t.id),
+    ...customTemplates.map((t) => t.id),
+  ]);
+
+  return {
+    activeTemplateId: validIds.has(activeId)
+      ? activeId
+      : PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
+    customTemplates,
+  };
+}
+
 function NilaiBaikWorkspace() {
   const [classes, setClasses] = useState<ClassBundle[]>([]);
   const [activeClassId, setActiveClassId] = useState<string>('');
@@ -210,8 +282,10 @@ function NilaiBaikWorkspace() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [sqlConfigured, setSqlConfigured] = useState(false);
+  const [healthChecked, setHealthChecked] = useState(false);
 
-  // Rapor template store (persisted to IndexedDB + synced to Cloud SQL)
+  // Rapor template store (persisted to IndexedDB + synced to Firestore / Cloud SQL)
   const [raporTemplates, setRaporTemplates] = useState<RaporTemplateStore>({
     activeTemplateId: PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
     customTemplates: [],
@@ -225,7 +299,12 @@ function NilaiBaikWorkspace() {
 
   // Toasts
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const syncTimeoutRef = useRef<number | null>(null);
+  const syncTimersByClassRef = useRef<Map<string, number>>(new Map());
+  const pendingSyncBundlesRef = useRef<Map<string, ClassBundle>>(new Map());
+  const sqlConfiguredRef = useRef(false);
+  sqlConfiguredRef.current = sqlConfigured;
+  const hydratedRemoteUidRef = useRef<string | null>(null);
+  const handleSignInActiveRef = useRef(false);
   const classesRef = useRef<ClassBundle[]>([]);
   classesRef.current = classes;
   const templatesRef = useRef<RaporTemplateStore>(raporTemplates);
@@ -252,16 +331,19 @@ function NilaiBaikWorkspace() {
     ? formatCountdownMs(timers.countdownRemainingMs).formatted
     : null;
 
-  // Boot: test Firestore connection + load IndexedDB (workspace + rapor templates)
+  // Boot: check server health + load IndexedDB (workspace + rapor templates)
   useEffect(() => {
-    testFirestoreConnection();
     let cancelled = false;
     (async () => {
-      const [saved, savedTemplates] = await Promise.all([
+      const [health, saved, savedTemplates] = await Promise.all([
+        fetchServerHealth(),
         loadWorkspaceFromIndexedDB(),
         loadRaporTemplateStore(),
       ]);
       if (cancelled) return;
+      setSqlConfigured(health.sqlConfigured);
+      setHealthChecked(true);
+
       if (saved && saved.initialized && saved.classes.length > 0) {
         setClasses(saved.classes);
         const validActive = saved.classes.some(
@@ -319,35 +401,161 @@ function NilaiBaikWorkspace() {
   useEffect(() => {
     const unsubscribe = subscribeAuth((nextUser) => {
       setUser(nextUser);
+      if (!nextUser) {
+        hydratedRemoteUidRef.current = null;
+      }
     });
     return unsubscribe;
   }, []);
 
+  const syncAllBackends = useCallback(
+    async (
+      uid: string,
+      bundles: ClassBundle[],
+      templateStore?: RaporTemplateStore
+    ): Promise<{ firestoreOk: boolean; sqlOk: boolean; firestoreError?: unknown }> => {
+      const fsTasks: Promise<unknown>[] = bundles.map((b) =>
+        syncClassBundleToFirestore(uid, b)
+      );
+      if (templateStore) {
+        fsTasks.push(syncRaporTemplatesToFirestore(uid, templateStore));
+      }
+
+      const fsPromise = Promise.allSettled(fsTasks);
+      const sqlTasks: Promise<unknown>[] = [];
+      if (sqlConfiguredRef.current) {
+        if (bundles.length > 0) sqlTasks.push(syncClassesToCloudSQL(bundles));
+        if (templateStore) sqlTasks.push(syncRaporTemplatesToCloudSQL(templateStore));
+      }
+      const sqlPromise = Promise.allSettled(sqlTasks);
+
+      const [fsResults, sqlResults] = await Promise.all([fsPromise, sqlPromise]);
+      const firstFsFailure = fsResults.find((r) => r.status === 'rejected');
+      const firestoreOk = !firstFsFailure;
+      const sqlOk =
+        sqlTasks.length === 0 || sqlResults.every((r) => r.status === 'fulfilled');
+
+      return {
+        firestoreOk,
+        sqlOk,
+        firestoreError:
+          firstFsFailure && firstFsFailure.status === 'rejected'
+            ? firstFsFailure.reason
+            : undefined,
+      };
+    },
+    []
+  );
+
+  // Hydrate cloud state automatically when a persisted Google session is restored on load
+  useEffect(() => {
+    if (
+      !isLoaded ||
+      !healthChecked ||
+      !user ||
+      handleSignInActiveRef.current ||
+      hydratedRemoteUidRef.current === user.uid
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    hydratedRemoteUidRef.current = user.uid;
+
+    (async () => {
+      try {
+        setIsSyncing(true);
+        void testFirestoreConnection();
+        await ensureUserDocs(user);
+
+        const useSql = sqlConfiguredRef.current;
+        const [fsClassesRes, fsTplRes, sqlClassesRes, sqlTplRes] =
+          await Promise.allSettled([
+            loadClassesFromFirestore(user.uid),
+            loadRaporTemplatesFromFirestore(user.uid),
+            useSql ? fetchClassesFromCloudSQL() : Promise.resolve([]),
+            useSql ? fetchRaporTemplatesFromCloudSQL() : Promise.resolve(null),
+          ]);
+        if (cancelled) return;
+
+        const fsClasses = fsClassesRes.status === 'fulfilled' ? fsClassesRes.value : [];
+        const sqlClasses =
+          useSql && sqlClassesRes.status === 'fulfilled' ? sqlClassesRes.value : [];
+        const remoteMerged = mergeClassBundles([sqlClasses, fsClasses]);
+
+        const mergedTpl = mergeTemplateStores([
+          templatesRef.current,
+          fsTplRes.status === 'fulfilled' ? fsTplRes.value : null,
+          useSql && sqlTplRes.status === 'fulfilled' ? sqlTplRes.value : null,
+        ]);
+        if (mergedTpl) {
+          setRaporTemplates(mergedTpl);
+        }
+
+        if (remoteMerged.length > 0) {
+          const localClasses = classesRef.current;
+          const remoteIds = new Set(remoteMerged.map((c) => c.meta.id));
+          const localOnly = localClasses.filter(
+            (c) => !remoteIds.has(c.meta.id) && c.meta.id !== 'kelas_5a_contoh'
+          );
+          const merged = mergeClassBundles([
+            [...remoteMerged, ...localOnly],
+            localClasses.filter((c) => remoteIds.has(c.meta.id)),
+          ]);
+          setClasses(merged);
+          setActiveClassId((prev) =>
+            merged.some((c) => c.meta.id === prev) ? prev : merged[0].meta.id
+          );
+        }
+      } catch (err) {
+        console.warn('Persisted session cloud hydration warning:', err);
+      } finally {
+        if (!cancelled) {
+          setIsSyncing(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, healthChecked, user]);
+
   const activeClass =
     classes.find((c) => c.meta.id === activeClassId) ?? classes[0] ?? null;
 
-  // Debounced dual-cloud sync (Cloud SQL + Firestore) for active class when signed in
+  // Debounced per-class cloud sync when signed in
   const scheduleCloudSync = useCallback(
     (bundleToSync: ClassBundle) => {
       if (!user) return;
-      if (syncTimeoutRef.current) {
-        window.clearTimeout(syncTimeoutRef.current);
+      const targetClassId = bundleToSync.meta.id;
+      const existingTimer = syncTimersByClassRef.current.get(targetClassId);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
       }
-      syncTimeoutRef.current = window.setTimeout(async () => {
+      pendingSyncBundlesRef.current.set(targetClassId, bundleToSync);
+
+      const timerId = window.setTimeout(async () => {
+        syncTimersByClassRef.current.delete(targetClassId);
+        const latestBundle =
+          pendingSyncBundlesRef.current.get(targetClassId) ?? bundleToSync;
+        pendingSyncBundlesRef.current.delete(targetClassId);
         try {
           setIsSyncing(true);
-          await Promise.allSettled([
-            syncClassBundleToFirestore(user.uid, bundleToSync),
-            syncClassesToCloudSQL([bundleToSync]),
-          ]);
+          const res = await syncAllBackends(user.uid, [latestBundle]);
+          if (!res.firestoreOk && res.firestoreError) {
+            console.error('Auto Firestore sync error:', res.firestoreError);
+          }
         } catch (err) {
           console.error('Auto cloud sync error:', err);
         } finally {
           setIsSyncing(false);
         }
       }, 1500);
+
+      syncTimersByClassRef.current.set(targetClassId, timerId);
     },
-    [user]
+    [user, syncAllBackends]
   );
 
   const updateActiveClass = useCallback(
@@ -384,39 +592,34 @@ function NilaiBaikWorkspace() {
 
   const handleSignIn = useCallback(async (): Promise<string | null> => {
     setIsLoggingIn(true);
+    handleSignInActiveRef.current = true;
     try {
       const { user: signedUser, accessToken } = await signInWithGoogleWorkspace();
+      hydratedRemoteUidRef.current = signedUser.uid;
       setUser(signedUser);
 
-      // Load classes + rapor templates from Cloud SQL & Firestore
+      // Load classes + rapor templates from Firestore (and Cloud SQL if configured)
       setIsSyncing(true);
-      const [sqlRes, firestoreRes, sqlTplRes] = await Promise.allSettled([
-        fetchClassesFromCloudSQL(),
+      const useSql = sqlConfiguredRef.current;
+      const [sqlRes, firestoreRes, fsTplRes, sqlTplRes] = await Promise.allSettled([
+        useSql ? fetchClassesFromCloudSQL() : Promise.resolve([]),
         loadClassesFromFirestore(signedUser.uid),
-        fetchRaporTemplatesFromCloudSQL(),
+        loadRaporTemplatesFromFirestore(signedUser.uid),
+        useSql ? fetchRaporTemplatesFromCloudSQL() : Promise.resolve(null),
       ]);
 
-      const sqlClasses = sqlRes.status === 'fulfilled' ? sqlRes.value : [];
-      const firestoreClasses = firestoreRes.status === 'fulfilled' ? firestoreRes.value : [];
+      const sqlClasses = useSql && sqlRes.status === 'fulfilled' ? sqlRes.value : [];
+      const firestoreClasses =
+        firestoreRes.status === 'fulfilled' ? firestoreRes.value : [];
       const remoteMerged = mergeClassBundles([sqlClasses, firestoreClasses]);
 
-      // Merge rapor templates if remote exists
-      const remoteTpl = sqlTplRes.status === 'fulfilled' ? sqlTplRes.value : null;
-      const currentTpl = templatesRef.current;
-      let mergedTplStore: RaporTemplateStore = currentTpl;
-      if (remoteTpl && Array.isArray(remoteTpl.customTemplates)) {
-        const byId = new Map<string, RaporTemplateConfig>();
-        for (const t of currentTpl.customTemplates) byId.set(t.id, t);
-        for (const t of remoteTpl.customTemplates) {
-          byId.set(t.id, normalizeRaporTemplate(t as unknown as Record<string, unknown>));
-        }
-        mergedTplStore = {
-          activeTemplateId:
-            remoteTpl.activeTemplateId || currentTpl.activeTemplateId,
-          customTemplates: Array.from(byId.values()),
-        };
-        setRaporTemplates(mergedTplStore);
-      }
+      const mergedTplStore =
+        mergeTemplateStores([
+          templatesRef.current,
+          fsTplRes.status === 'fulfilled' ? fsTplRes.value : null,
+          useSql && sqlTplRes.status === 'fulfilled' ? sqlTplRes.value : null,
+        ]) ?? templatesRef.current;
+      setRaporTemplates(mergedTplStore);
 
       if (remoteMerged.length > 0) {
         const localClasses = classesRef.current;
@@ -429,22 +632,14 @@ function NilaiBaikWorkspace() {
         setActiveClassId((prev) =>
           merged.some((c) => c.meta.id === prev) ? prev : merged[0].meta.id
         );
-        await Promise.allSettled([
-          syncClassesToCloudSQL(merged),
-          syncRaporTemplatesToCloudSQL(mergedTplStore),
-          ...merged.map((b) => syncClassBundleToFirestore(signedUser.uid, b)),
-        ]);
+        await syncAllBackends(signedUser.uid, merged, mergedTplStore);
         notify(
           'success',
           `Terhubung sebagai ${signedUser.displayName || signedUser.email}. Data cloud dimuat.`
         );
       } else {
         const localClasses = classesRef.current;
-        await Promise.allSettled([
-          syncClassesToCloudSQL(localClasses),
-          syncRaporTemplatesToCloudSQL(mergedTplStore),
-          ...localClasses.map((b) => syncClassBundleToFirestore(signedUser.uid, b)),
-        ]);
+        await syncAllBackends(signedUser.uid, localClasses, mergedTplStore);
         notify(
           'success',
           `Terhubung sebagai ${signedUser.displayName || signedUser.email}. Data lokal disinkronkan ke cloud.`
@@ -458,17 +653,31 @@ function NilaiBaikWorkspace() {
       );
       return null;
     } finally {
+      handleSignInActiveRef.current = false;
       setIsLoggingIn(false);
       setIsSyncing(false);
     }
-  }, [notify]);
+  }, [notify, syncAllBackends]);
 
   const handleSignOut = async () => {
-    if (syncTimeoutRef.current) {
-      window.clearTimeout(syncTimeoutRef.current);
-      syncTimeoutRef.current = null;
+    for (const timerId of syncTimersByClassRef.current.values()) {
+      window.clearTimeout(timerId);
     }
+    syncTimersByClassRef.current.clear();
+
+    const pendingBundles = Array.from(pendingSyncBundlesRef.current.values());
+    pendingSyncBundlesRef.current.clear();
+
+    if (user && pendingBundles.length > 0) {
+      try {
+        await syncAllBackends(user.uid, pendingBundles);
+      } catch (err) {
+        console.warn('Flush pending sync on sign-out failed:', err);
+      }
+    }
+
     await signOutGoogle();
+    hydratedRemoteUidRef.current = null;
     setUser(null);
     notify(
       'info',
@@ -478,15 +687,27 @@ function NilaiBaikWorkspace() {
 
   const handleManualSync = async () => {
     if (!user || !activeClass) return;
+    const pendingTimer = syncTimersByClassRef.current.get(activeClass.meta.id);
+    if (pendingTimer !== undefined) {
+      window.clearTimeout(pendingTimer);
+      syncTimersByClassRef.current.delete(activeClass.meta.id);
+    }
+    pendingSyncBundlesRef.current.delete(activeClass.meta.id);
+
     setIsSyncing(true);
     try {
-      const results = await Promise.allSettled([
-        syncClassBundleToFirestore(user.uid, activeClass),
-        syncClassesToCloudSQL([activeClass]),
-      ]);
-      const anySuccess = results.some((r) => r.status === 'fulfilled');
-      if (!anySuccess) {
-        throw new Error('Gagal menyinkronkan kelas ke database cloud.');
+      const res = await syncAllBackends(user.uid, [activeClass]);
+      if (!res.firestoreOk) {
+        throw res.firestoreError instanceof Error
+          ? res.firestoreError
+          : new Error('Gagal menyinkronkan kelas ke database Firestore.');
+      }
+      if (!res.sqlOk && sqlConfiguredRef.current) {
+        notify(
+          'info',
+          `Kelas ${activeClass.meta.name} tersimpan ke Firestore (Cloud SQL sedang tidak terjangkau).`
+        );
+        return;
       }
       notify('success', `Kelas ${activeClass.meta.name} berhasil disinkronkan ke Cloud.`);
     } catch (err) {
@@ -501,14 +722,31 @@ function NilaiBaikWorkspace() {
 
   const handleManualSyncAll = async () => {
     if (!user || classes.length === 0) return;
+    for (const timerId of syncTimersByClassRef.current.values()) {
+      window.clearTimeout(timerId);
+    }
+    syncTimersByClassRef.current.clear();
+    pendingSyncBundlesRef.current.clear();
+
     setIsSyncing(true);
     try {
-      await Promise.allSettled([
-        syncClassesToCloudSQL(classes),
-        syncRaporTemplatesToCloudSQL(raporTemplates),
-        ...classes.map((b) => syncClassBundleToFirestore(user.uid, b)),
-      ]);
-      notify('success', `${classes.length} kelas & template rapor berhasil disinkronkan ke Cloud.`);
+      const res = await syncAllBackends(user.uid, classes, raporTemplates);
+      if (!res.firestoreOk) {
+        throw res.firestoreError instanceof Error
+          ? res.firestoreError
+          : new Error('Gagal menyinkronkan seluruh kelas ke Firestore.');
+      }
+      if (!res.sqlOk && sqlConfiguredRef.current) {
+        notify(
+          'info',
+          `${classes.length} kelas & template tersinkron ke Firestore (Cloud SQL gagal dijangkau).`
+        );
+        return;
+      }
+      notify(
+        'success',
+        `${classes.length} kelas & template rapor berhasil disinkronkan ke Cloud.`
+      );
     } catch (err) {
       notify(
         'error',
@@ -523,26 +761,34 @@ function NilaiBaikWorkspace() {
     if (!user) return;
     setIsSyncing(true);
     try {
-      const [sqlRes, fsRes, tplRes] = await Promise.allSettled([
-        fetchClassesFromCloudSQL(),
+      const useSql = sqlConfiguredRef.current;
+      const [sqlRes, fsRes, fsTplRes, sqlTplRes] = await Promise.allSettled([
+        useSql ? fetchClassesFromCloudSQL() : Promise.resolve([]),
         loadClassesFromFirestore(user.uid),
-        fetchRaporTemplatesFromCloudSQL(),
+        loadRaporTemplatesFromFirestore(user.uid),
+        useSql ? fetchRaporTemplatesFromCloudSQL() : Promise.resolve(null),
       ]);
-      const sqlClasses = sqlRes.status === 'fulfilled' ? sqlRes.value : [];
+
+      const fsFailed = fsRes.status === 'rejected';
+      const sqlFailed = useSql && sqlRes.status === 'rejected';
+      if (fsFailed && (!useSql || sqlFailed)) {
+        throw fsRes.reason instanceof Error
+          ? fsRes.reason
+          : new Error('Gagal memuat data dari database cloud.');
+      }
+
+      const sqlClasses = useSql && sqlRes.status === 'fulfilled' ? sqlRes.value : [];
       const fsClasses = fsRes.status === 'fulfilled' ? fsRes.value : [];
       const merged = mergeClassBundles([sqlClasses, fsClasses]);
-      if (tplRes.status === 'fulfilled' && tplRes.value) {
-        setRaporTemplates({
-          activeTemplateId:
-            tplRes.value.activeTemplateId ||
-            PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
-          customTemplates: Array.isArray(tplRes.value.customTemplates)
-            ? tplRes.value.customTemplates.map((t) =>
-                normalizeRaporTemplate(t as unknown as Record<string, unknown>)
-              )
-            : [],
-        });
+
+      const mergedTpl = mergeTemplateStores([
+        fsTplRes.status === 'fulfilled' ? fsTplRes.value : null,
+        useSql && sqlTplRes.status === 'fulfilled' ? sqlTplRes.value : null,
+      ]);
+      if (mergedTpl) {
+        setRaporTemplates(mergedTpl);
       }
+
       if (merged.length === 0) {
         notify('info', 'Belum ada kelas tersimpan di database cloud untuk akun ini.');
         return;
@@ -576,10 +822,9 @@ function NilaiBaikWorkspace() {
     setActiveClassId(newBundle.meta.id);
     setActiveModule('students');
     if (user) {
-      Promise.allSettled([
-        syncClassBundleToFirestore(user.uid, newBundle),
-        syncClassesToCloudSQL([newBundle]),
-      ]).catch((err) => console.error('Create class cloud sync error:', err));
+      void syncAllBackends(user.uid, [newBundle]).catch((err) =>
+        console.error('Create class cloud sync error:', err)
+      );
     }
     notify('success', `Kelas "${name}" berhasil dibuat.`);
   };
@@ -600,15 +845,24 @@ function NilaiBaikWorkspace() {
     if (!activeClass || classes.length <= 1) return;
     const targetId = activeClass.meta.id;
     const targetName = activeClass.meta.name;
+
+    const pendingTimer = syncTimersByClassRef.current.get(targetId);
+    if (pendingTimer !== undefined) {
+      window.clearTimeout(pendingTimer);
+      syncTimersByClassRef.current.delete(targetId);
+    }
+    pendingSyncBundlesRef.current.delete(targetId);
+
     const remaining = classes.filter((c) => c.meta.id !== targetId);
     setClasses(remaining);
     setActiveClassId(remaining[0].meta.id);
     setShowDeleteClassConfirm(false);
     if (user) {
-      await Promise.allSettled([
-        deleteClassFromFirestore(user.uid, targetId),
-        deleteClassFromCloudSQL(targetId),
-      ]);
+      const delTasks: Promise<unknown>[] = [deleteClassFromFirestore(user.uid, targetId)];
+      if (sqlConfiguredRef.current) {
+        delTasks.push(deleteClassFromCloudSQL(targetId));
+      }
+      await Promise.allSettled(delTasks);
     }
     notify('info', `Kelas "${targetName}" telah dihapus.`);
   };
@@ -618,10 +872,9 @@ function NilaiBaikWorkspace() {
     setActiveClassId(cloned.meta.id);
     setActiveModule('dashboard');
     if (user) {
-      Promise.allSettled([
-        syncClassBundleToFirestore(user.uid, cloned),
-        syncClassesToCloudSQL([cloned]),
-      ]).catch((err) => console.error('Clone class cloud sync error:', err));
+      void syncAllBackends(user.uid, [cloned]).catch((err) =>
+        console.error('Clone class cloud sync error:', err)
+      );
     }
     notify(
       'success',
@@ -634,9 +887,14 @@ function NilaiBaikWorkspace() {
       setRaporTemplates((prev) => {
         const next = updater(prev);
         if (user) {
-          void syncRaporTemplatesToCloudSQL(next).catch((err) =>
-            console.error('Template Cloud SQL sync error:', err)
+          void syncRaporTemplatesToFirestore(user.uid, next).catch((err) =>
+            console.error('Template Firestore sync error:', err)
           );
+          if (sqlConfiguredRef.current) {
+            void syncRaporTemplatesToCloudSQL(next).catch((err) =>
+              console.error('Template Cloud SQL sync error:', err)
+            );
+          }
         }
         return next;
       });
@@ -682,11 +940,9 @@ function NilaiBaikWorkspace() {
     }
 
     if (user) {
-      Promise.allSettled([
-        syncClassesToCloudSQL(sanitizedClasses),
-        syncRaporTemplatesToCloudSQL(nextTplStore),
-        ...sanitizedClasses.map((bundle) => syncClassBundleToFirestore(user.uid, bundle)),
-      ]).catch((err) => console.error('Sync after restore failed:', err));
+      void syncAllBackends(user.uid, sanitizedClasses, nextTplStore).catch((err) =>
+        console.error('Sync after restore failed:', err)
+      );
     }
   };
 
@@ -726,6 +982,7 @@ function NilaiBaikWorkspace() {
           user={user}
           isSyncing={isSyncing}
           isLoggingIn={isLoggingIn}
+          sqlConfigured={sqlConfigured}
           timers={timers}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -759,9 +1016,16 @@ function NilaiBaikWorkspace() {
                   for (const [subjId, sheet] of Object.entries(prev.scores)) {
                     const nextGrades = { ...(sheet.gradesByStudent ?? {}) };
                     delete nextGrades[studentId];
+                    const nextDescriptions = sheet.eraporDescriptions
+                      ? { ...sheet.eraporDescriptions }
+                      : undefined;
+                    if (nextDescriptions) {
+                      delete nextDescriptions[studentId];
+                    }
                     nextScores[subjId] = {
                       ...sheet,
                       gradesByStudent: nextGrades,
+                      ...(nextDescriptions ? { eraporDescriptions: nextDescriptions } : {}),
                     };
                   }
                   return { ...prev, scores: nextScores };
@@ -814,7 +1078,16 @@ function NilaiBaikWorkspace() {
             />
           )}
           {activeModule === 'erapor' && (
-            <ERaporView activeClass={activeClass} onNotify={notify} />
+            <ERaporView
+              activeClass={activeClass}
+              onUpdateScoreSheet={(subjectId: string, sheet: SubjectScoreSheet) =>
+                updateActiveClass((prev) => ({
+                  ...prev,
+                  scores: { ...prev.scores, [subjectId]: sheet },
+                }))
+              }
+              onNotify={notify}
+            />
           )}
           {activeModule === 'analysis' && <AnalysisView activeClass={activeClass} theme={theme} />}
           {activeModule === 'attendance' && (
@@ -845,6 +1118,7 @@ function NilaiBaikWorkspace() {
             <AssistantView
               activeClass={activeClass}
               user={user}
+              sqlConfigured={sqlConfigured}
               onNotify={notify}
             />
           )}
@@ -867,6 +1141,7 @@ function NilaiBaikWorkspace() {
               raporTemplates={raporTemplates}
               user={user}
               isSyncing={isSyncing}
+              sqlConfigured={sqlConfigured}
               theme={theme}
               onSetTheme={setTheme}
               onUpdateClassMeta={(meta: ClassMetadata) =>

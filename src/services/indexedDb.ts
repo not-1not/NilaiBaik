@@ -1,4 +1,8 @@
-import type { ClassBundle, RaporTemplateStore } from '../types/nilai';
+import type {
+  AssistantChatMessage,
+  ClassBundle,
+  RaporTemplateStore,
+} from '../types/nilai';
 
 const DB_NAME = 'nilaikita_db';
 const DB_VERSION = 1;
@@ -6,6 +10,8 @@ const STORE_STATE = 'workspace_state';
 const STATE_KEY = 'root_workspace';
 const TEMPLATE_KEY = 'rapor_templates_v1';
 const TEMPLATE_FALLBACK_LS_KEY = 'nilaikita_rapor_templates_v1';
+const ASSISTANT_CHAT_KEY = 'assistant_chats_v1';
+const ASSISTANT_CHAT_FALLBACK_LS_KEY = 'nilaikita_assistant_chats_v1';
 
 export interface PersistedWorkspaceState {
   activeClassId: string;
@@ -111,6 +117,58 @@ export async function saveRaporTemplateStore(storeData: RaporTemplateStore): Pro
     });
   } catch (err) {
     console.warn('IndexedDB template write fallback:', err);
+  }
+}
+
+export type AssistantChatStore = Record<string, AssistantChatMessage[]>;
+
+export async function loadAssistantChatStore(): Promise<AssistantChatStore> {
+  try {
+    const db = await openDatabase();
+    const res = await new Promise<AssistantChatStore | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_STATE, 'readonly');
+      const store = tx.objectStore(STORE_STATE);
+      const req = store.get(ASSISTANT_CHAT_KEY);
+      req.onsuccess = () => resolve((req.result as AssistantChatStore) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+    if (res && typeof res === 'object') return res;
+  } catch (err) {
+    console.warn('IndexedDB assistant chat read fallback:', err);
+  }
+  try {
+    const raw = localStorage.getItem(ASSISTANT_CHAT_FALLBACK_LS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as AssistantChatStore) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveAssistantChatStore(chatStore: AssistantChatStore): Promise<void> {
+  const sanitized: AssistantChatStore = {};
+  for (const [clsId, msgs] of Object.entries(chatStore)) {
+    if (Array.isArray(msgs)) {
+      sanitized[clsId] = msgs.slice(-60);
+    }
+  }
+  try {
+    localStorage.setItem(ASSISTANT_CHAT_FALLBACK_LS_KEY, JSON.stringify(sanitized));
+  } catch {
+    // ignore fallback storage error
+  }
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_STATE, 'readwrite');
+      const store = tx.objectStore(STORE_STATE);
+      const req = store.put(sanitized, ASSISTANT_CHAT_KEY);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('IndexedDB assistant chat write fallback:', err);
   }
 }
 

@@ -382,6 +382,16 @@ export function GradesView({
       currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
     const prevEntry: StudentScoreEntry =
       currentSheet.gradesByStudent[studentId] ?? DEFAULT_SCORE_ENTRY();
+    const prevValue =
+      col.type === 'nh' && col.nhIdx !== undefined
+        ? prevEntry.nh[col.nhIdx]
+        : col.type === 'asts'
+        ? prevEntry.asts
+        : prevEntry.asas;
+    if (prevValue === parsed) {
+      return;
+    }
+
     const draftEntry: StudentScoreEntry = {
       nh: [...prevEntry.nh],
       asts: prevEntry.asts,
@@ -556,6 +566,10 @@ export function GradesView({
       currentSheet.reverseGrading ?? DEFAULT_REVERSE_GRADING(subject.kktp);
     const prevEntry =
       currentSheet.gradesByStudent[studentId] ?? DEFAULT_SCORE_ENTRY();
+    if ((prevEntry.reverseTarget ?? null) === targetRounded) {
+      setEditingCell(null);
+      return;
+    }
 
     const draftEntry: StudentScoreEntry = {
       nh: [...prevEntry.nh],

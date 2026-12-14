@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type, type Content } from '@google/genai';
+import { isSqlConfigured } from './src/db/index.ts';
 import {
   appendChatTurnForUid,
   clearChatMessagesForUid,
@@ -52,12 +53,27 @@ async function startServer() {
   app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'nilaibaik-api' });
+    res.json({
+      ok: true,
+      service: 'nilaibaik-api',
+      sqlConfigured: isSqlConfigured,
+    });
   });
+
+  const requireSqlConfigured: express.RequestHandler = (_req, res, next) => {
+    if (!isSqlConfigured) {
+      res.status(503).json({
+        error: 'Cloud SQL belum dikonfigurasi pada server.',
+        code: 'SQL_NOT_CONFIGURED',
+      });
+      return;
+    }
+    next();
+  };
 
   // --- Cloud SQL PostgreSQL Class & User Sync Routes ---
 
-  app.get('/api/classes', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/classes', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
@@ -84,7 +100,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/classes/sync', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/classes/sync', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
@@ -122,7 +138,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/classes/:clientId', requireAuth, async (req: AuthRequest, res) => {
+  app.delete('/api/classes/:clientId', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const clientId = String(req.params.clientId || '').trim();
@@ -142,7 +158,7 @@ async function startServer() {
 
   // --- Assistant Chat History (Cloud SQL) ---
 
-  app.get('/api/assistant/history', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/assistant/history', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const classId = String(req.query.classId || '').trim();
@@ -158,7 +174,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/assistant/history', requireAuth, async (req: AuthRequest, res) => {
+  app.delete('/api/assistant/history', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const classId = String(req.query.classId || '').trim();
@@ -176,7 +192,7 @@ async function startServer() {
 
   // --- Cloud SQL Rapor Templates Sync ---
 
-  app.get('/api/templates', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/templates', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
@@ -194,7 +210,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/templates/sync', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/templates/sync', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
@@ -267,13 +283,34 @@ async function startServer() {
           ? `\n\nKonteks Kelas Aktif Saat Ini:\n${body.classContext.slice(0, 3500)}`
           : '');
 
-      const historyContents: Content[] = (Array.isArray(body.history) ? body.history : [])
+      const rawHistory = (Array.isArray(body.history) ? body.history : [])
         .slice(-16)
         .filter((h) => h && typeof h.content === 'string' && h.content.trim().length > 0)
         .map((h) => ({
-          role: h.role === 'model' ? 'model' : 'user',
-          parts: [{ text: h.content }],
+          role: (h.role === 'model' ? 'model' : 'user') as 'user' | 'model',
+          text: h.content.trim(),
         }));
+
+      const mergedTurns: { role: 'user' | 'model'; text: string }[] = [];
+      for (const item of rawHistory) {
+        const last = mergedTurns[mergedTurns.length - 1];
+        if (last && last.role === item.role) {
+          last.text = `${last.text}\n\n${item.text}`;
+        } else {
+          mergedTurns.push({ role: item.role, text: item.text });
+        }
+      }
+      while (mergedTurns.length > 0 && mergedTurns[0].role !== 'user') {
+        mergedTurns.shift();
+      }
+      if (mergedTurns.length > 0 && mergedTurns[mergedTurns.length - 1].role === 'user') {
+        mergedTurns.pop();
+      }
+
+      const historyContents: Content[] = mergedTurns.map((h) => ({
+        role: h.role,
+        parts: [{ text: h.text }],
+      }));
 
       const ai = getGeminiClient();
       const chat = ai.chats.create({
@@ -295,8 +332,8 @@ async function startServer() {
         return;
       }
 
-      // Persist turn to Cloud SQL if user is authenticated
-      if (req.user && body.classId) {
+      // Persist turn to Cloud SQL if configured and user is authenticated
+      if (isSqlConfigured && req.user && body.classId) {
         try {
           const dbUser = await getOrCreateUser(
             req.user.uid,
@@ -675,6 +712,51 @@ async function startServer() {
       res.status(500).json({ error: msg });
     }
   });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (!req.path.startsWith('/api')) {
+        next(err);
+        return;
+      }
+      const status =
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        typeof (err as { status?: unknown }).status === 'number'
+          ? (err as { status: number }).status
+          : 500;
+      const type =
+        typeof err === 'object' &&
+        err !== null &&
+        'type' in err &&
+        typeof (err as { type?: unknown }).type === 'string'
+          ? (err as { type: string }).type
+          : '';
+      if (status === 413 || type === 'entity.too.large') {
+        res.status(413).json({
+          error: 'Ukuran file atau payload melebihi batas maksimal server (15 MB).',
+        });
+        return;
+      }
+      if (err instanceof SyntaxError && status === 400) {
+        res.status(400).json({ error: 'Format JSON permintaan tidak valid.' });
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : 'Terjadi kesalahan pada server API.';
+      res.status(status >= 400 ? status : 500).json({ error: message });
+    }
+  );
 
   // --- Vite / Static Frontend Serving ---
   if (process.env.NODE_ENV !== 'production') {

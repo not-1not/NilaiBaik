@@ -8,23 +8,11 @@ import type {
   RaporTemplateStore,
 } from '../types/nilai.ts';
 
-interface MemUser {
-  id: number;
-  uid: string;
-  email: string;
-  displayName: string;
-  photoUrl: string;
-  createdAt: Date;
-  updatedAt: Date;
+function assertSqlConfigured(): void {
+  if (!isSqlConfigured) {
+    throw new Error('Cloud SQL belum dikonfigurasi pada server.');
+  }
 }
-
-let memNextUserId = 1;
-let memNextMsgId = 1;
-const memUsersByUid = new Map<string, MemUser>();
-const memUidByUserId = new Map<number, string>();
-const memClassesByUid = new Map<string, Map<string, ClassBundle>>();
-const memChatsByUidAndClass = new Map<string, AssistantChatMessage[]>();
-const memTemplatesByUid = new Map<string, RaporTemplateStore>();
 
 export async function getOrCreateUser(
   uid: string,
@@ -32,29 +20,7 @@ export async function getOrCreateUser(
   displayName = '',
   photoUrl = ''
 ) {
-  if (!isSqlConfigured) {
-    const existing = memUsersByUid.get(uid);
-    const now = new Date();
-    if (existing) {
-      existing.email = email;
-      existing.displayName = displayName;
-      existing.photoUrl = photoUrl;
-      existing.updatedAt = now;
-      return existing;
-    }
-    const created: MemUser = {
-      id: memNextUserId++,
-      uid,
-      email,
-      displayName,
-      photoUrl,
-      createdAt: now,
-      updatedAt: now,
-    };
-    memUsersByUid.set(uid, created);
-    memUidByUserId.set(created.id, uid);
-    return created;
-  }
+  assertSqlConfigured();
 
   try {
     const result = await db
@@ -84,10 +50,7 @@ export async function getOrCreateUser(
 }
 
 export async function getClassesForUid(uid: string): Promise<ClassBundle[]> {
-  if (!isSqlConfigured) {
-    const map = memClassesByUid.get(uid);
-    return map ? Array.from(map.values()) : [];
-  }
+  assertSqlConfigured();
 
   try {
     const rows = await db
@@ -136,23 +99,7 @@ export async function upsertClassForUid(
   userId: number,
   bundle: ClassBundle
 ): Promise<void> {
-  if (!isSqlConfigured) {
-    const uid = memUidByUserId.get(userId);
-    if (!uid) return;
-    let map = memClassesByUid.get(uid);
-    if (!map) {
-      map = new Map<string, ClassBundle>();
-      memClassesByUid.set(uid, map);
-    }
-    map.set(bundle.meta.id, {
-      ...bundle,
-      meta: {
-        ...bundle.meta,
-        updatedAt: new Date().toISOString(),
-      },
-    });
-    return;
-  }
+  assertSqlConfigured();
 
   try {
     const reminders = Array.isArray(bundle.meta.reminders) ? bundle.meta.reminders : [];
@@ -194,10 +141,7 @@ export async function upsertClassForUid(
 }
 
 export async function deleteClassForUid(uid: string, clientId: string): Promise<void> {
-  if (!isSqlConfigured) {
-    memClassesByUid.get(uid)?.delete(clientId);
-    return;
-  }
+  assertSqlConfigured();
 
   try {
     const [owner] = await db
@@ -220,9 +164,7 @@ export async function getChatMessagesForUid(
   uid: string,
   classClientId: string
 ): Promise<AssistantChatMessage[]> {
-  if (!isSqlConfigured) {
-    return memChatsByUidAndClass.get(`${uid}::${classClientId}`) ?? [];
-  }
+  assertSqlConfigured();
 
   try {
     const rows = await db
@@ -259,19 +201,7 @@ export async function appendChatTurnForUid(
   modelReply: string,
   model: string
 ): Promise<void> {
-  if (!isSqlConfigured) {
-    const uid = memUidByUserId.get(userId);
-    if (!uid) return;
-    const key = `${uid}::${classClientId}`;
-    const list = memChatsByUidAndClass.get(key) ?? [];
-    const now = new Date().toISOString();
-    list.push(
-      { id: `mem_msg_${memNextMsgId++}`, role: 'user', content: userMessage, model, createdAt: now },
-      { id: `mem_msg_${memNextMsgId++}`, role: 'model', content: modelReply, model, createdAt: now }
-    );
-    memChatsByUidAndClass.set(key, list.slice(-60));
-    return;
-  }
+  assertSqlConfigured();
 
   try {
     await db.insert(assistantMessages).values([
@@ -300,10 +230,7 @@ export async function clearChatMessagesForUid(
   uid: string,
   classClientId: string
 ): Promise<void> {
-  if (!isSqlConfigured) {
-    memChatsByUidAndClass.delete(`${uid}::${classClientId}`);
-    return;
-  }
+  assertSqlConfigured();
 
   try {
     const [owner] = await db
@@ -330,9 +257,7 @@ export async function clearChatMessagesForUid(
 export async function getRaporTemplateStoreForUid(
   uid: string
 ): Promise<RaporTemplateStore | null> {
-  if (!isSqlConfigured) {
-    return memTemplatesByUid.get(uid) ?? null;
-  }
+  assertSqlConfigured();
 
   try {
     const [row] = await db
@@ -360,18 +285,7 @@ export async function upsertRaporTemplateStoreForUid(
   userId: number,
   store: RaporTemplateStore
 ): Promise<void> {
-  if (!isSqlConfigured) {
-    const uid = memUidByUserId.get(userId);
-    if (!uid) return;
-    memTemplatesByUid.set(uid, {
-      activeTemplateId:
-        typeof store.activeTemplateId === 'string' && store.activeTemplateId.trim()
-          ? store.activeTemplateId.trim()
-          : 'builtin_km_resmi_2hal',
-      customTemplates: Array.isArray(store.customTemplates) ? store.customTemplates : [],
-    });
-    return;
-  }
+  assertSqlConfigured();
 
   try {
     const activeId =

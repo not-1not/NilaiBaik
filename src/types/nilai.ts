@@ -162,6 +162,7 @@ export interface ReverseGradingConfig {
 export interface SubjectScoreSheet {
   subjectId: string;
   gradesByStudent: Record<string, StudentScoreEntry>;
+  eraporDescriptions?: Record<string, string>;
   katrolFinal: KatrolFinalConfig;
   katrolQuick: KatrolQuickConfig;
   reverseGrading?: ReverseGradingConfig;

@@ -17,6 +17,7 @@ import {
   buildDefaultAcademicMilestones,
   buildGoogleCalendarTemplateUrl,
   generateIcsCalendar,
+  getLocalIsoDate,
 } from '../../utils/calendarExport';
 
 interface AcademicCalendarCardProps {
@@ -40,7 +41,7 @@ export function AcademicCalendarCard({
 }: AcademicCalendarCardProps) {
   const reminders = meta.reminders ?? [];
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getLocalIsoDate());
   const [category, setCategory] = useState<AcademicReminderCategory>('ASTS');
   const [notes, setNotes] = useState('');
 

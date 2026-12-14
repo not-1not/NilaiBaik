@@ -4,7 +4,13 @@ import {
   buildDefaultAcademicMilestones,
   buildGoogleCalendarTemplateUrl,
   generateIcsCalendar,
+  getLocalIsoDate,
 } from './calendarExport';
+
+test('getLocalIsoDate formats local date components with zero-padding', () => {
+  const localMorning = new Date(2026, 0, 5, 0, 15, 0);
+  assert.equal(getLocalIsoDate(localMorning), '2026-01-05');
+});
 
 test('buildDefaultAcademicMilestones returns 4 semester-aware milestones', () => {
   const sem1 = buildDefaultAcademicMilestones('2025/2026', '1');

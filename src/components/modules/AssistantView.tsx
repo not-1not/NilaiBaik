@@ -14,6 +14,10 @@ import {
   clearAssistantHistoryFromSQL,
   fetchAssistantHistoryFromSQL,
 } from '../../services/firebase';
+import {
+  loadAssistantChatStore,
+  saveAssistantChatStore,
+} from '../../services/indexedDb';
 import type { AssistantChatMessage, ClassBundle } from '../../types/nilai';
 import {
   buildClassContextForAI,
@@ -24,6 +28,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 interface AssistantViewProps {
   activeClass: ClassBundle;
   user: User | null;
+  sqlConfigured?: boolean;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -34,13 +39,19 @@ const STARTER_PROMPTS = [
   'Berikan ide ice breaking 5 menit yang edukatif untuk siswa SD.',
 ];
 
-export function AssistantView({ activeClass, user, onNotify }: AssistantViewProps) {
+export function AssistantView({
+  activeClass,
+  user,
+  sqlConfigured = false,
+  onNotify,
+}: AssistantViewProps) {
   const [toolTab, setToolTab] = useState<'chat' | 'messages'>('chat');
 
   // Tool 0: Multi-turn Gemini AI Chat
   const [chatByClass, setChatByClass] = useState<
     Record<string, AssistantChatMessage[]>
   >({});
+  const [chatsLoaded, setChatsLoaded] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<
     'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'
@@ -71,9 +82,29 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
     );
   }, [classId, activeClass.students]);
 
-  // Load persisted Cloud SQL chat history when signed in
+  // Hydrate assistant chats from IndexedDB on mount
   useEffect(() => {
-    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      const saved = await loadAssistantChatStore();
+      if (cancelled) return;
+      setChatByClass((prev) => ({ ...saved, ...prev }));
+      setChatsLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist local assistant chats to IndexedDB
+  useEffect(() => {
+    if (!chatsLoaded) return;
+    void saveAssistantChatStore(chatByClass);
+  }, [chatsLoaded, chatByClass]);
+
+  // Load persisted Cloud SQL chat history when signed in and SQL is configured
+  useEffect(() => {
+    if (!user || !sqlConfigured) return;
     let cancelled = false;
     (async () => {
       try {
@@ -91,7 +122,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
     return () => {
       cancelled = true;
     };
-  }, [user, classId]);
+  }, [user, sqlConfigured, classId]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -145,11 +176,23 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
             body: JSON.stringify(payload),
           });
 
-      const data = (await res.json()) as {
-        reply?: string;
-        model?: string;
-        error?: string;
-      };
+      const rawText = await res.text();
+      let data: { reply?: string; model?: string; error?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as {
+            reply?: string;
+            model?: string;
+            error?: string;
+          };
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Respons server AI tidak valid.'
+              : `Server mengembalikan status ${res.status}. Silakan coba lagi.`
+          );
+        }
+      }
 
       if (!res.ok || !data.reply) {
         throw new Error(data.error || 'Asisten AI gagal merespons.');
@@ -168,6 +211,13 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
         [classId]: [...(prev[classId] ?? []), modelMsg],
       }));
     } catch (err) {
+      setChatByClass((prev) => ({
+        ...prev,
+        [classId]: (prev[classId] ?? []).filter((m) => m.id !== userMsg.id),
+      }));
+      if (!presetText) {
+        setChatInput(text);
+      }
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Gagal menghubungi Asisten AI.'
@@ -179,7 +229,7 @@ export function AssistantView({ activeClass, user, onNotify }: AssistantViewProp
 
   const handleConfirmClearChat = async () => {
     try {
-      if (user) {
+      if (user && sqlConfigured) {
         await clearAssistantHistoryFromSQL(classId);
       }
       setChatByClass((prev) => ({ ...prev, [classId]: [] }));

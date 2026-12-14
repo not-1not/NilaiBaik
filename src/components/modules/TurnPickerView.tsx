@@ -49,10 +49,26 @@ export function TurnPickerView({
 
   const enteredNativeFsRef = useRef(false);
   const shuffleTimerRef = useRef<number | null>(null);
+  const prevClassIdRef = useRef<string>(activeClass.meta.id);
+  const prevRosterSigRef = useRef<string>(
+    activeClass.students.map((s) => s.id).join(',')
+  );
 
   useEffect(() => {
-    setTurnQueue([...activeClass.students]);
-    setCurrentTurnIndex(0);
+    const rosterSig = activeClass.students.map((s) => s.id).join(',');
+    const classChanged = prevClassIdRef.current !== activeClass.meta.id;
+    const rosterChanged = prevRosterSigRef.current !== rosterSig;
+
+    if (classChanged || rosterChanged) {
+      prevClassIdRef.current = activeClass.meta.id;
+      prevRosterSigRef.current = rosterSig;
+      setTurnQueue([...activeClass.students]);
+      setCurrentTurnIndex(0);
+      return;
+    }
+
+    const byId = new Map(activeClass.students.map((s) => [s.id, s]));
+    setTurnQueue((prev) => prev.map((entry) => byId.get(entry.id) ?? entry));
   }, [activeClass.meta.id, activeClass.students]);
 
   useEffect(() => {

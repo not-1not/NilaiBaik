@@ -22,16 +22,22 @@ import {
   type WriteBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { DEFAULT_KATROL_FINAL, DEFAULT_KATROL_QUICK } from '../utils/calculations';
 import type {
   AssessmentColumnKey,
   AssistantChatMessage,
   ClassBundle,
   NhColumnConfig,
+  RaporTemplateConfig,
   RaporTemplateStore,
   Student,
   Subject,
   SubjectScoreSheet,
 } from '../types/nilai';
+import {
+  normalizeRaporTemplate,
+  PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI,
+} from '../utils/raporTemplates';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
@@ -115,12 +121,26 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export async function fetchServerHealth(): Promise<{ sqlConfigured: boolean }> {
+  try {
+    const res = await fetch('/api/health');
+    if (!res.ok) return { sqlConfigured: false };
+    const data = (await res.json()) as { ok?: boolean; sqlConfigured?: boolean };
+    return { sqlConfigured: Boolean(data.sqlConfigured) };
+  } catch {
+    return { sqlConfigured: false };
+  }
+}
+
 export async function testFirestoreConnection(): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }
   try {
     await auth.authStateReady();
+    if (!auth.currentUser) {
+      return;
+    }
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
@@ -339,6 +359,88 @@ export async function ensureUserDocs(user: User): Promise<void> {
   }
 }
 
+function toIsoTimestamp(val: unknown, fallbackIso: string): string {
+  if (
+    val &&
+    typeof val === 'object' &&
+    'toDate' in val &&
+    typeof (val as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      return (val as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return fallbackIso;
+    }
+  }
+  if (typeof val === 'string' && val.trim()) {
+    return val;
+  }
+  return fallbackIso;
+}
+
+export async function loadRaporTemplatesFromFirestore(
+  uid: string
+): Promise<RaporTemplateStore | null> {
+  const path = `users/${uid}/settings/raporTemplates`;
+  try {
+    const ref = doc(db, 'users', uid, 'settings', 'raporTemplates');
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      activeTemplateId:
+        typeof data.activeTemplateId === 'string' && data.activeTemplateId.trim()
+          ? data.activeTemplateId.trim()
+          : PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
+      customTemplates: Array.isArray(data.customTemplates)
+        ? (data.customTemplates as Record<string, unknown>[])
+            .slice(0, 40)
+            .map((t) => normalizeRaporTemplate(t))
+        : [],
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function syncRaporTemplatesToFirestore(
+  uid: string,
+  store: RaporTemplateStore
+): Promise<void> {
+  const path = `users/${uid}/settings/raporTemplates`;
+  const activeTemplateId =
+    typeof store.activeTemplateId === 'string' && store.activeTemplateId.trim()
+      ? store.activeTemplateId.trim().slice(0, 128)
+      : PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id;
+  const customTemplates: RaporTemplateConfig[] = Array.isArray(store.customTemplates)
+    ? store.customTemplates
+        .slice(0, 40)
+        .map((t) => normalizeRaporTemplate(t as unknown as Record<string, unknown>))
+    : [];
+
+  try {
+    const ref = doc(db, 'users', uid, 'settings', 'raporTemplates');
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        activeTemplateId,
+        customTemplates,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        activeTemplateId,
+        customTemplates,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function loadClassesFromFirestore(uid: string): Promise<ClassBundle[]> {
   const classesPath = `users/${uid}/classes`;
   try {
@@ -359,7 +461,7 @@ export async function loadClassesFromFirestore(uid: string): Promise<ClassBundle
         .map((d) => {
           const s = d.data();
           return {
-            id: s.id,
+            id: String(s.id ?? d.id),
             orderIndex: Number(s.orderIndex ?? 0),
             nis: String(s.nis ?? ''),
             nisn: String(s.nisn ?? ''),
@@ -380,7 +482,7 @@ export async function loadClassesFromFirestore(uid: string): Promise<ClassBundle
         .map((d) => {
           const sub = d.data();
           return {
-            id: sub.id,
+            id: String(sub.id ?? d.id),
             orderIndex: Number(sub.orderIndex ?? 0),
             name: String(sub.name ?? ''),
             kktp: Number(sub.kktp ?? 75),
@@ -392,11 +494,28 @@ export async function loadClassesFromFirestore(uid: string): Promise<ClassBundle
       const scores: Record<string, SubjectScoreSheet> = {};
       for (const d of scoresSnap.docs) {
         const sc = d.data();
+        const eraporDescriptions: Record<string, string> = {};
+        if (sc.eraporDescriptions && typeof sc.eraporDescriptions === 'object') {
+          for (const [stuKey, descVal] of Object.entries(
+            sc.eraporDescriptions as Record<string, unknown>
+          )) {
+            if (typeof descVal === 'string' && descVal.trim()) {
+              eraporDescriptions[stuKey] = descVal;
+            }
+          }
+        }
         scores[d.id] = {
           subjectId: String(sc.subjectId ?? d.id),
           gradesByStudent: sc.gradesByStudent ?? {},
-          katrolFinal: sc.katrolFinal,
-          katrolQuick: sc.katrolQuick,
+          ...(Object.keys(eraporDescriptions).length > 0 ? { eraporDescriptions } : {}),
+          katrolFinal:
+            sc.katrolFinal && typeof sc.katrolFinal === 'object'
+              ? { ...DEFAULT_KATROL_FINAL, ...sc.katrolFinal }
+              : { ...DEFAULT_KATROL_FINAL },
+          katrolQuick:
+            sc.katrolQuick && typeof sc.katrolQuick === 'object'
+              ? { ...DEFAULT_KATROL_QUICK, ...sc.katrolQuick }
+              : { ...DEFAULT_KATROL_QUICK },
           ...(sc.reverseGrading && typeof sc.reverseGrading === 'object'
             ? { reverseGrading: sc.reverseGrading }
             : {}),
@@ -407,12 +526,15 @@ export async function loadClassesFromFirestore(uid: string): Promise<ClassBundle
         meta: {
           id: classId,
           name: String(cData.name ?? 'Kelas'),
-          phase: cData.phase ?? 'Fase C',
+          phase:
+            cData.phase === 'Fase A' || cData.phase === 'Fase B' || cData.phase === 'Fase C'
+              ? cData.phase
+              : 'Fase C',
           schoolIdentity: cData.schoolIdentity,
           classIdentity: cData.classIdentity,
           gradingConfig: cData.gradingConfig,
           reminders: Array.isArray(cData.reminders) ? cData.reminders : [],
-          updatedAt: new Date().toISOString(),
+          updatedAt: toIsoTimestamp(cData.updatedAt, new Date(0).toISOString()),
         },
         students,
         subjects,
@@ -589,6 +711,10 @@ export async function syncClassBundleToFirestore(
         }
       > = {};
       for (const [stuId, entry] of Object.entries(sheet.gradesByStudent ?? {})) {
+        const sid = sanitizeId(stuId);
+        if (!currentStuIds.has(sid) || Object.keys(cleanGrades).length >= 120) {
+          continue;
+        }
         const nhPadded = [...(entry.nh ?? [])]
           .slice(0, 8)
           .map((v) => (v === undefined ? null : v));
@@ -615,8 +741,31 @@ export async function syncClassBundleToFirestore(
             .filter((c): c is AssessmentColumnKey => validCols.has(c))
             .slice(0, 10);
         }
-        cleanGrades[stuId] = cleanedEntry;
+        cleanGrades[sid] = cleanedEntry;
       }
+
+      const cleanDescriptions: Record<string, string> = {};
+      for (const [stuId, descText] of Object.entries(sheet.eraporDescriptions ?? {})) {
+        const sid = sanitizeId(stuId);
+        if (
+          !currentStuIds.has(sid) ||
+          typeof descText !== 'string' ||
+          !descText.trim() ||
+          Object.keys(cleanDescriptions).length >= 120
+        ) {
+          continue;
+        }
+        cleanDescriptions[sid] = descText.trim().slice(0, 1000);
+      }
+
+      const cleanKatrolFinal =
+        sheet.katrolFinal && typeof sheet.katrolFinal === 'object'
+          ? { ...DEFAULT_KATROL_FINAL, ...sheet.katrolFinal }
+          : { ...DEFAULT_KATROL_FINAL };
+      const cleanKatrolQuick =
+        sheet.katrolQuick && typeof sheet.katrolQuick === 'object'
+          ? { ...DEFAULT_KATROL_QUICK, ...sheet.katrolQuick }
+          : { ...DEFAULT_KATROL_QUICK };
 
       const cleanReverseGrading = sheet.reverseGrading
         ? {
@@ -639,8 +788,9 @@ export async function syncClassBundleToFirestore(
             ownerId: uid,
             classId,
             gradesByStudent: cleanGrades,
-            katrolFinal: sheet.katrolFinal,
-            katrolQuick: sheet.katrolQuick,
+            eraporDescriptions: cleanDescriptions,
+            katrolFinal: cleanKatrolFinal,
+            katrolQuick: cleanKatrolQuick,
             ...(cleanReverseGrading ? { reverseGrading: cleanReverseGrading } : {}),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -650,8 +800,9 @@ export async function syncClassBundleToFirestore(
         ops.push((batch) =>
           batch.update(ref, {
             gradesByStudent: cleanGrades,
-            katrolFinal: sheet.katrolFinal,
-            katrolQuick: sheet.katrolQuick,
+            eraporDescriptions: cleanDescriptions,
+            katrolFinal: cleanKatrolFinal,
+            katrolQuick: cleanKatrolQuick,
             ...(cleanReverseGrading ? { reverseGrading: cleanReverseGrading } : {}),
             updatedAt: serverTimestamp(),
           })

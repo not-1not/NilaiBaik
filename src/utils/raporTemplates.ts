@@ -482,7 +482,10 @@ export function buildRaporPrintModel(
       sheet?.katrolQuick
     );
 
-    const competencyLines = template.twoPageLayout
+    const savedAiDesc = sheet?.eraporDescriptions?.[student.id]?.trim();
+    const competencyLines = savedAiDesc
+      ? [savedAiDesc]
+      : template.twoPageLayout
       ? formatOfficialCompetencyLines(desc.highestTp, desc.lowestTp, desc.text)
       : [desc.text];
 

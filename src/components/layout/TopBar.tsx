@@ -18,6 +18,7 @@ interface TopBarProps {
   user: User | null;
   isSyncing: boolean;
   isLoggingIn: boolean;
+  sqlConfigured?: boolean;
   timers: ClassroomTimersController;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -36,6 +37,7 @@ export function TopBar({
   user,
   isSyncing,
   isLoggingIn,
+  sqlConfigured = false,
   timers,
   theme,
   onToggleTheme,
@@ -159,7 +161,11 @@ export function TopBar({
                   onClick={onManualSync}
                   disabled={isSyncing}
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-                  title="Sinkronkan data kelas ke Cloud SQL & Firestore"
+                  title={
+                    sqlConfigured
+                      ? 'Sinkronkan data kelas ke Firestore & Cloud SQL'
+                      : 'Sinkronkan data kelas ke Firestore Cloud'
+                  }
                 >
                   {isSyncing ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-700 dark:text-blue-400" />

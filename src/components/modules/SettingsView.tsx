@@ -58,6 +58,7 @@ interface SettingsViewProps {
   raporTemplates: RaporTemplateStore;
   user: User | null;
   isSyncing: boolean;
+  sqlConfigured?: boolean;
   theme: ThemeMode;
   onSetTheme: (theme: ThemeMode) => void;
   onUpdateClassMeta: (meta: ClassMetadata) => void;
@@ -103,6 +104,7 @@ export function SettingsView({
   raporTemplates,
   user,
   isSyncing,
+  sqlConfigured = false,
   theme,
   onSetTheme,
   onUpdateClassMeta,
@@ -117,6 +119,7 @@ export function SettingsView({
   onNotify,
 }: SettingsViewProps) {
   const [form, setForm] = useState<ClassMetadata>(activeClass.meta);
+  const lastSyncedFormKeyRef = useRef<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [pendingRestore, setPendingRestore] = useState<WorkspaceBackupPayload | null>(
@@ -152,7 +155,18 @@ export function SettingsView({
   );
 
   useEffect(() => {
-    setForm(activeClass.meta);
+    const coreSignature = JSON.stringify({
+      id: activeClass.meta.id,
+      name: activeClass.meta.name,
+      phase: activeClass.meta.phase,
+      schoolIdentity: activeClass.meta.schoolIdentity,
+      classIdentity: activeClass.meta.classIdentity,
+      gradingConfig: activeClass.meta.gradingConfig,
+    });
+    if (lastSyncedFormKeyRef.current !== coreSignature) {
+      lastSyncedFormKeyRef.current = coreSignature;
+      setForm(activeClass.meta);
+    }
   }, [activeClass.meta]);
 
   useEffect(() => {
@@ -654,7 +668,7 @@ export function SettingsView({
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {user
-                  ? `Akun aktif: ${user.email || user.displayName}. Data kelas disinkronkan ke Cloud SQL, Firestore, dan Google Drive.`
+                  ? `Akun aktif: ${user.email || user.displayName}. Data kelas disinkronkan ke Firestore, Google Drive${sqlConfigured ? ', dan Cloud SQL' : ''}.`
                   : 'Masuk dengan akun Google untuk menyinkronkan seluruh kelas ke database cloud serta membuat backup Google Sheets di Drive.'}
               </p>
             </div>
@@ -703,9 +717,13 @@ export function SettingsView({
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
-            <div className="text-slate-500 dark:text-slate-400 font-medium">Database Cloud Relasional</div>
+            <div className="text-slate-500 dark:text-slate-400 font-medium">Database Cloud</div>
             <div className="font-bold text-slate-900 dark:text-slate-100 mt-1">
-              {user ? 'Cloud SQL PostgreSQL · Siap Sinkron' : 'Menunggu Login Google'}
+              {user
+                ? sqlConfigured
+                  ? 'Firestore & Cloud SQL · Siap Sinkron'
+                  : 'Firestore Cloud · Aktif (SQL Opsional)'
+                : 'Menunggu Login Google'}
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">

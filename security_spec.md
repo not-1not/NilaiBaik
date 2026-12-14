@@ -1,9 +1,9 @@
 # Security Specification (NILAIKITA Firestore Rules)
 
 ## 1. Data Invariants
-1. All classroom data (`/users/{userId}/classes/{classId}`) and subcollections (`students`, `subjects`, `scores`) belong strictly to the authenticated, email-verified user matching `userId == request.auth.uid`.
+1. All classroom data (`/users/{userId}/classes/{classId}`), subcollections (`students`, `subjects`, `scores`), and user Rapor template settings (`/users/{userId}/settings/raporTemplates`) belong strictly to the authenticated, email-verified user matching `userId == request.auth.uid`.
 2. PII (`email`) is isolated to `/users/{userId}/private/info` and readable/writable only by `userId`.
-3. Every document write enforces strict key allowlists (`hasAll` + `hasOnly`), type & size bounds, regex ID validation (`^[a-zA-Z0-9_\-]+$`), immutable `ownerId`/`createdAt`, and server timestamps (`request.time`).
+3. Every document write enforces strict key allowlists (`hasAll` + `hasOnly`), type & size bounds, regex ID validation (`^[a-zA-Z0-9_\-]+$`), immutable `ownerId`/`createdAt`, and server timestamps (`request.time`), including bounded optional `eraporDescriptions` maps on score sheets.
 4. Subcollection writes (`students`, `subjects`, `scores`) verify parent class existence via `exists()` and matching `classId` & `ownerId`.
 
 ## 2. Adversarial Payloads ("Dirty Dozen")

@@ -251,6 +251,9 @@
         "reverseGrading": {
           "type": "object"
         },
+        "eraporDescriptions": {
+          "type": "object"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -261,6 +264,34 @@
         }
       },
       "required": ["subjectId", "ownerId", "classId", "gradesByStudent", "katrolFinal", "katrolQuick", "createdAt", "updatedAt"]
+    },
+    "RaporTemplateSettings": {
+      "title": "RaporTemplateSettings",
+      "description": "User's active Rapor print template ID and custom/OCR Rapor template definitions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeTemplateId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customTemplates": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "activeTemplateId", "customTemplates", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -271,6 +302,10 @@
     "/users/{userId}/private/info": {
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
       "description": "Isolated PII document storing teacher email."
+    },
+    "/users/{userId}/settings/raporTemplates": {
+      "schema": { "$ref": "#/entities/RaporTemplateSettings" },
+      "description": "Synced custom & OCR Rapor print templates and active template selection."
     },
     "/users/{userId}/classes/{classId}": {
       "schema": { "$ref": "#/entities/ClassRecord" },
@@ -286,7 +321,7 @@
     },
     "/users/{userId}/classes/{classId}/scores/{subjectId}": {
       "schema": { "$ref": "#/entities/ScoreSheetRecord" },
-      "description": "Grade sheet and katrol configuration per subject."
+      "description": "Grade sheet, katrol configuration, and optional AI e-Rapor descriptions per subject."
     }
   }
 }

@@ -125,6 +125,11 @@ html.dark .gsi-material-button:hover {
     margin: 10mm 12mm;
   }
 
+  @page landscape-page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
   body {
     background: #ffffff !important;
     color: #000000 !important;

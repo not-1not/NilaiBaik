@@ -1,24 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, FileText, Loader2, Search, Sparkles, X } from 'lucide-react';
-import type { ClassBundle } from '../../types/nilai';
+import { Check, Copy, FileText, Loader2, RotateCcw, Search, Sparkles, X } from 'lucide-react';
+import type { ClassBundle, SubjectScoreSheet } from '../../types/nilai';
 import {
   computeSubjectResultsForClass,
+  DEFAULT_KATROL_FINAL,
+  DEFAULT_KATROL_QUICK,
   formatScoreDisplay,
   generateERaporDescription,
 } from '../../utils/calculations';
 
 interface ERaporViewProps {
   activeClass: ClassBundle;
+  onUpdateScoreSheet: (subjectId: string, sheet: SubjectScoreSheet) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
-export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
+export function ERaporView({
+  activeClass,
+  onUpdateScoreSheet,
+  onNotify,
+}: ERaporViewProps) {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
     activeClass.subjects[0]?.id ?? ''
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [polishedMap, setPolishedMap] = useState<Record<string, string>>({});
   const [polishingId, setPolishingId] = useState<string | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [batchPreview, setBatchPreview] = useState<
@@ -31,7 +37,6 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
         ? prev
         : activeClass.subjects[0]?.id ?? ''
     );
-    setPolishedMap({});
   }, [activeClass.meta.id, activeClass.subjects]);
 
   useEffect(() => {
@@ -73,6 +78,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
   }
 
   const sheet = activeClass.scores[subject.id];
+  const savedDescriptions = sheet?.eraporDescriptions ?? {};
   const computed = computeSubjectResultsForClass(
     activeClass.students,
     subject,
@@ -80,6 +86,14 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
     activeClass.meta.gradingConfig
   );
   const rounding = activeClass.meta.gradingConfig.roundingMode;
+
+  const ensureSheet = (): SubjectScoreSheet =>
+    sheet ?? {
+      subjectId: subject.id,
+      gradesByStudent: {},
+      katrolFinal: DEFAULT_KATROL_FINAL(subject.kktp),
+      katrolQuick: DEFAULT_KATROL_QUICK(subject.kktp),
+    };
 
   const copyText = async (key: string, text: string) => {
     try {
@@ -100,11 +114,22 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
         sheet?.gradesByStudent?.[stu.id],
         sheet?.katrolQuick
       );
-      const customKey = `${subject.id}:${stu.id}`;
-      const finalText = polishedMap[customKey] || desc.text;
+      const finalText = savedDescriptions[stu.id]?.trim() || desc.text;
       return `${idx + 1}. ${stu.name}\n${finalText}`;
     });
     await copyText('ALL', lines.join('\n\n'));
+  };
+
+  const handleResetAiDescription = (stuId: string, studentName: string) => {
+    const currentSheet = ensureSheet();
+    if (!currentSheet.eraporDescriptions?.[stuId]) return;
+    const nextDescriptions = { ...currentSheet.eraporDescriptions };
+    delete nextDescriptions[stuId];
+    onUpdateScoreSheet(subject.id, {
+      ...currentSheet,
+      eraporDescriptions: nextDescriptions,
+    });
+    onNotify('info', `Deskripsi ${studentName} dikembalikan ke format otomatis.`);
   };
 
   const handlePolishWithAI = async (
@@ -140,12 +165,29 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
           fast: true,
         }),
       });
-      const data = (await res.json()) as { text?: string; error?: string };
+      const rawText = await res.text();
+      let data: { text?: string; error?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as { text?: string; error?: string };
+        } catch {
+          throw new Error(
+            `Server AI mengembalikan respons tidak valid (status ${res.status}).`
+          );
+        }
+      }
       if (!res.ok || !data.text) {
         throw new Error(data.error || 'Gagal memoles deskripsi dengan AI.');
       }
-      setPolishedMap((prev) => ({ ...prev, [key]: data.text! }));
-      onNotify('success', `Deskripsi ${studentName} berhasil dipoles oleh AI.`);
+      const currentSheet = ensureSheet();
+      onUpdateScoreSheet(subject.id, {
+        ...currentSheet,
+        eraporDescriptions: {
+          ...(currentSheet.eraporDescriptions ?? {}),
+          [stuId]: data.text.trim(),
+        },
+      });
+      onNotify('success', `Deskripsi ${studentName} berhasil dipoles & disimpan.`);
     } catch (err) {
       onNotify(
         'error',
@@ -194,10 +236,23 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
           items,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         items?: { studentId: string; text: string }[];
         error?: string;
-      };
+      } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as {
+            items?: { studentId: string; text: string }[];
+            error?: string;
+          };
+        } catch {
+          throw new Error(
+            `Server AI batch mengembalikan respons tidak valid (status ${res.status}).`
+          );
+        }
+      }
       if (!res.ok || !Array.isArray(data.items) || data.items.length === 0) {
         throw new Error(data.error || 'Gagal menyusun deskripsi AI batch.');
       }
@@ -224,16 +279,25 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
   const handleApplyBatchPreview = () => {
     if (!batchPreview || !subject) return;
     let applied = 0;
-    const updates: Record<string, string> = {};
+    const currentSheet = ensureSheet();
+    const nextDescriptions = { ...(currentSheet.eraporDescriptions ?? {}) };
     for (const row of batchPreview) {
       if (row.selected && row.text.trim()) {
-        updates[`${subject.id}:${row.studentId}`] = row.text.trim();
+        nextDescriptions[row.studentId] = row.text.trim();
         applied++;
       }
     }
-    setPolishedMap((prev) => ({ ...prev, ...updates }));
+    if (applied > 0) {
+      onUpdateScoreSheet(subject.id, {
+        ...currentSheet,
+        eraporDescriptions: nextDescriptions,
+      });
+    }
     setBatchPreview(null);
-    onNotify('success', `Deskripsi AI diterapkan ke ${applied} siswa pada ${subject.name}.`);
+    onNotify(
+      'success',
+      `Deskripsi AI disimpan untuk ${applied} siswa pada ${subject.name}.`
+    );
   };
 
   return (
@@ -331,7 +395,8 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                 sheet?.katrolQuick
               );
               const customKey = `${subject.id}:${stu.id}`;
-              const displayText = polishedMap[customKey] || desc.text;
+              const savedAiDesc = savedDescriptions[stu.id]?.trim() || '';
+              const displayText = savedAiDesc || desc.text;
               const isPolishing = polishingId === customKey;
 
               return (
@@ -363,7 +428,7 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                       >
                         Predikat {res?.predikat ?? '-'}
                       </span>
-                      {polishedMap[customKey] && (
+                      {savedAiDesc && (
                         <>
                           <span className="text-slate-400 dark:text-slate-500">·</span>
                           <span className="text-blue-700 dark:text-blue-400 font-semibold">
@@ -414,6 +479,18 @@ export function ERaporView({ activeClass, onNotify }: ERaporViewProps) {
                       <Sparkles className="w-3.5 h-3.5" />
                       {isPolishing ? 'Memoles...' : 'Poles AI'}
                     </button>
+
+                    {savedAiDesc && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetAiDescription(stu.id, stu.name)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+                        title="Kembalikan ke deskripsi otomatis"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reset
+                      </button>
+                    )}
 
                     <button
                       type="button"

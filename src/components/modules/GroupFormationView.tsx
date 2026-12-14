@@ -45,7 +45,6 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
   const [groupMode, setGroupMode] = useState<GroupFormationMode>(
     'balanced_subject_gender'
   );
-  const [rollVersion, setRollVersion] = useState(0);
   const [copied, setCopied] = useState(false);
   const [overlayMode, setOverlayMode] = useState<'closed' | 'popup' | 'fullscreen'>(
     'closed'
@@ -78,7 +77,7 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
     })
   );
 
-  // Recompute whenever subject, class, count, mode, or roll trigger changes
+  // Recompute whenever subject, class, count, or mode changes
   useEffect(() => {
     const next = formStudyGroups({
       students: activeClass.students,
@@ -96,7 +95,6 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
     selectedSubject,
     groupCount,
     groupMode,
-    rollVersion,
   ]);
 
   const closeOverlay = () => {
@@ -143,13 +141,21 @@ export function GroupFormationView({ activeClass, onNotify }: GroupFormationView
   }, [overlayMode]);
 
   const handleGenerateClick = (openPopup = true) => {
-    setRollVersion((v) => v + 1);
+    const next = formStudyGroups({
+      students: activeClass.students,
+      groupCount,
+      subject: selectedSubject,
+      scoreSheet: selectedSubject ? activeClass.scores[selectedSubject.id] : undefined,
+      gradingConfig: activeClass.meta.gradingConfig,
+      mode: groupMode,
+    });
+    setFormation(next);
     if (openPopup && activeClass.students.length > 0 && overlayMode === 'closed') {
       setOverlayMode('popup');
     }
     onNotify(
       'success',
-      `Kelompok belajar (${formation.groups.length} kelompok · ${
+      `Kelompok belajar (${next.groups.length} kelompok · ${
         selectedSubject?.name ?? 'Semua Mapel'
       }) berhasil dibentuk.`
     );
