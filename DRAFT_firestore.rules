@@ -12,11 +12,22 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidUsernameKey(key) {
+      return key is string &&
+        key.size() >= 3 &&
+        key.size() <= 32 &&
+        key.matches('^[a-z0-9]+([._\\-][a-z0-9]+)*$');
+    }
+
     function isValidEmailKey(emailKey) {
       return emailKey is string &&
         emailKey.size() >= 5 &&
         emailKey.size() <= 254 &&
         emailKey.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidAccessKey(key) {
+      return isValidUsernameKey(key) || isValidEmailKey(key);
     }
 
     function incoming() {
@@ -39,20 +50,46 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
+    function authHasSyntheticUsername() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        authEmailLower().matches('^[a-z0-9]+([._\\-][a-z0-9]+)*@akun\\.nilaibaik\\.local$');
+    }
+
+    function authUsernameLower() {
+      return authEmailLower().split('@')[0];
+    }
+
     function isBootstrappedAdminEmail() {
       return isVerifiedEmail() &&
         request.auth.token.email is string &&
         authEmailLower() == 'websdn3purwosari@gmail.com';
     }
 
-    function isAdmin() {
-      return isBootstrappedAdminEmail() || (
-        isVerifiedEmail() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+    function isClaimedAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/workspaceConfig/adminClaim) &&
+        get(/databases/$(database)/documents/workspaceConfig/adminClaim).data.adminUid == request.auth.uid;
     }
 
-    function isActiveTeacher() {
+    function isAdmin() {
+      return isBootstrappedAdminEmail() ||
+        isClaimedAdmin() ||
+        (isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isUsernameTeacher() {
+      return authHasSyntheticUsername() &&
+        exists(/databases/$(database)/documents/teacherAccess/$(authUsernameLower())) &&
+        get(/databases/$(database)/documents/teacherAccess/$(authUsernameLower())).data.active == true &&
+        (
+          !('authUid' in get(/databases/$(database)/documents/teacherAccess/$(authUsernameLower())).data) ||
+          get(/databases/$(database)/documents/teacherAccess/$(authUsernameLower())).data.authUid == '' ||
+          get(/databases/$(database)/documents/teacherAccess/$(authUsernameLower())).data.authUid == request.auth.uid
+        );
+    }
+
+    function isLegacyEmailTeacher() {
       return isVerifiedEmail() &&
         request.auth.token.email is string &&
         isValidEmailKey(authEmailLower()) &&
@@ -60,8 +97,22 @@ service cloud.firestore {
         get(/databases/$(database)/documents/teacherAccess/$(authEmailLower())).data.active == true;
     }
 
+    function isActiveTeacher() {
+      return isUsernameTeacher() || isLegacyEmailTeacher();
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidAdminClaim(data) {
+      return data.keys().hasAll(['adminUid', 'adminUsernameLower', 'adminEmail', 'createdAt', 'syncedAt']) &&
+        data.keys().hasOnly(['adminUid', 'adminUsernameLower', 'adminEmail', 'createdAt', 'syncedAt']) &&
+        data.adminUid is string && isValidId(data.adminUid) &&
+        data.adminUsernameLower is string && isValidUsernameKey(data.adminUsernameLower) &&
+        data.adminEmail is string && data.adminEmail.lower() == 'websdn3purwosari@gmail.com' &&
+        data.createdAt is timestamp &&
+        data.syncedAt == request.time;
     }
 
     function isValidAdminEntry(data, userId) {
@@ -69,7 +120,10 @@ service cloud.firestore {
         data.keys().hasOnly(['uid', 'email', 'role', 'createdAt', 'syncedAt']) &&
         data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
-        data.email.lower() == 'websdn3purwosari@gmail.com' &&
+        (
+          data.email.lower() == 'websdn3purwosari@gmail.com' ||
+          data.email.lower().matches('^[a-z0-9]+([._\\-][a-z0-9]+)*@akun\\.nilaibaik\\.local$')
+        ) &&
         data.role == 'admin' &&
         data.createdAt is timestamp &&
         data.syncedAt == request.time;
@@ -104,11 +158,17 @@ service cloud.firestore {
         data.syncedAt == request.time;
     }
 
-    function isValidTeacherAccess(data, emailKey) {
-      return data.keys().hasAll(['ownerUid', 'emailLower', 'teacherId', 'active', 'assignedClassIds', 'syncedAt']) &&
-        data.keys().hasOnly(['ownerUid', 'emailLower', 'teacherId', 'active', 'assignedClassIds', 'syncedAt']) &&
+    function isValidTeacherAccess(data, accessKey) {
+      return data.keys().hasAll(['ownerUid', 'teacherId', 'active', 'assignedClassIds', 'syncedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid', 'usernameLower', 'authUid', 'emailLower',
+          'teacherId', 'active', 'assignedClassIds', 'syncedAt'
+        ]) &&
         data.ownerUid is string && isValidId(data.ownerUid) &&
-        data.emailLower is string && data.emailLower == emailKey &&
+        (!('usernameLower' in data) || (data.usernameLower is string && isValidUsernameKey(data.usernameLower))) &&
+        (!('authUid' in data) || (data.authUid is string && (data.authUid == '' || isValidId(data.authUid)))) &&
+        (!('emailLower' in data) || (data.emailLower is string && data.emailLower.size() <= 254)) &&
+        (('usernameLower' in data && data.usernameLower == accessKey) || ('emailLower' in data && data.emailLower == accessKey)) &&
         data.teacherId is string && isValidId(data.teacherId) &&
         data.active is bool &&
         data.assignedClassIds is list && data.assignedClassIds.size() <= 50 &&
@@ -118,18 +178,22 @@ service cloud.firestore {
 
     function isValidTeacherAccount(data, teacherId) {
       return data.keys().hasAll([
-          'ownerUid', 'id', 'name', 'email', 'emailLower', 'nip',
+          'ownerUid', 'id', 'name', 'nip',
           'active', 'assignedClassIds', 'updatedAt', 'createdAt', 'syncedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerUid', 'id', 'name', 'email', 'emailLower', 'nip',
-          'active', 'assignedClassIds', 'updatedAt', 'createdAt', 'syncedAt'
+          'ownerUid', 'id', 'name', 'username', 'usernameLower', 'authUid',
+          'email', 'emailLower', 'nip', 'active', 'assignedClassIds',
+          'updatedAt', 'createdAt', 'syncedAt'
         ]) &&
         data.ownerUid is string && isValidId(data.ownerUid) &&
         data.id is string && data.id == teacherId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
-        data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
-        data.emailLower is string && isValidEmailKey(data.emailLower) &&
+        (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 32)) &&
+        (!('usernameLower' in data) || (data.usernameLower is string && isValidUsernameKey(data.usernameLower))) &&
+        (!('authUid' in data) || (data.authUid is string && (data.authUid == '' || isValidId(data.authUid)))) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 254)) &&
+        (!('emailLower' in data) || (data.emailLower is string && data.emailLower.size() <= 254)) &&
         data.nip is string && data.nip.size() <= 60 &&
         data.active is bool &&
         data.assignedClassIds is list && data.assignedClassIds.size() <= 50 &&
@@ -137,6 +201,21 @@ service cloud.firestore {
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
         data.createdAt is timestamp &&
         data.syncedAt == request.time;
+    }
+
+    function isOwnTeacherRecord(data) {
+      return (
+        authHasSyntheticUsername() &&
+        (
+          ('authUid' in data && data.authUid == request.auth.uid) ||
+          ('usernameLower' in data && data.usernameLower == authUsernameLower())
+        )
+      ) || (
+        isVerifiedEmail() &&
+        request.auth.token.email is string &&
+        'emailLower' in data &&
+        data.emailLower == authEmailLower()
+      );
     }
 
     function isValidSchoolIdentity(si) {
@@ -214,7 +293,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'ownerUid', 'id', 'name', 'phase', 'schoolIdentity',
-          'classIdentity', 'gradingConfig', 'reminders', 'assignedTeacherEmails',
+          'classIdentity', 'gradingConfig', 'reminders',
+          'assignedTeacherUsernames', 'assignedTeacherEmails',
           'updatedAt', 'createdAt', 'syncedAt'
         ]) &&
         data.ownerUid is string && isValidId(data.ownerUid) &&
@@ -226,6 +306,11 @@ service cloud.firestore {
         isValidGradingConfig(data.gradingConfig) &&
         data.reminders is list && data.reminders.size() <= 200 &&
         (data.reminders.size() == 0 || data.reminders[0] is map) &&
+        (!('assignedTeacherUsernames' in data) || (
+          data.assignedTeacherUsernames is list &&
+          data.assignedTeacherUsernames.size() <= 50 &&
+          (data.assignedTeacherUsernames.size() == 0 || data.assignedTeacherUsernames[0] is string)
+        )) &&
         data.assignedTeacherEmails is list && data.assignedTeacherEmails.size() <= 50 &&
         (data.assignedTeacherEmails.size() == 0 || data.assignedTeacherEmails[0] is string) &&
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
@@ -341,10 +426,21 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/classes/$(classId)).data;
     }
 
+    function classAllowsCurrentTeacher(classData) {
+      return (
+        isUsernameTeacher() &&
+        'assignedTeacherUsernames' in classData &&
+        authUsernameLower() in classData.assignedTeacherUsernames
+      ) || (
+        isLegacyEmailTeacher() &&
+        authEmailLower() in classData.assignedTeacherEmails
+      );
+    }
+
     function isAssignedTeacherOfClass(classId) {
       return isActiveTeacher() &&
         sharedClassExists(classId) &&
-        authEmailLower() in sharedClassData(classId).assignedTeacherEmails;
+        classAllowsCurrentTeacher(sharedClassData(classId));
     }
 
     function canAccessSharedClass(classId) {
@@ -363,11 +459,19 @@ service cloud.firestore {
 
     // --- Admin Registry ---
     match /admins/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId) && isBootstrappedAdminEmail();
+      allow get: if isValidId(userId) && isOwner(userId) && (isAdmin() || isClaimedAdmin());
       allow list: if isAdmin() && existing().uid == request.auth.uid;
-      allow create: if isValidId(userId) && isOwner(userId) && isBootstrappedAdminEmail() &&
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        (
+          isBootstrappedAdminEmail() ||
+          isClaimedAdmin() ||
+          (
+            existsAfter(/databases/$(database)/documents/workspaceConfig/adminClaim) &&
+            getAfter(/databases/$(database)/documents/workspaceConfig/adminClaim).data.adminUid == request.auth.uid
+          )
+        ) &&
         isValidAdminEntry(incoming(), userId) && incoming().createdAt == request.time;
-      allow update: if isValidId(userId) && isOwner(userId) && isBootstrappedAdminEmail() &&
+      allow update: if isValidId(userId) && isOwner(userId) && isAdmin() &&
         isValidAdminEntry(incoming(), userId) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
@@ -375,30 +479,27 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // --- Email-Keyed Active Teacher Gate ---
-    match /teacherAccess/{emailKey} {
-      allow get: if isValidEmailKey(emailKey) && (
+    // --- Username-Keyed (and Legacy Email-Keyed) Active Teacher Gate ---
+    match /teacherAccess/{accessKey} {
+      allow get: if isValidAccessKey(accessKey) && (
         isAdmin() ||
-        (isVerifiedEmail() && request.auth.token.email is string && authEmailLower() == emailKey)
+        (authHasSyntheticUsername() && authUsernameLower() == accessKey) ||
+        (isVerifiedEmail() && request.auth.token.email is string && authEmailLower() == accessKey)
       );
       allow list: if isAdmin();
-      allow create, update: if isValidEmailKey(emailKey) && isAdmin() &&
-        isValidTeacherAccess(incoming(), emailKey) &&
+      allow create, update: if isValidAccessKey(accessKey) && isAdmin() &&
+        isValidTeacherAccess(incoming(), accessKey) &&
         incoming().ownerUid == request.auth.uid;
-      allow delete: if isValidEmailKey(emailKey) && isAdmin();
+      allow delete: if isValidAccessKey(accessKey) && isAdmin();
     }
 
     // --- Managed Teacher Accounts ---
     match /teacherAccounts/{teacherId} {
       allow get: if isValidId(teacherId) && (
         isAdmin() ||
-        (isVerifiedEmail() && request.auth.token.email is string && existing().emailLower == authEmailLower())
+        isOwnTeacherRecord(existing())
       );
-      allow list: if isAdmin() || (
-        isVerifiedEmail() &&
-        request.auth.token.email is string &&
-        existing().emailLower == authEmailLower()
-      );
+      allow list: if isAdmin() || isOwnTeacherRecord(existing());
       allow create: if isValidId(teacherId) && isAdmin() &&
         isValidTeacherAccount(incoming(), teacherId) &&
         incoming().ownerUid == request.auth.uid &&
@@ -411,12 +512,34 @@ service cloud.firestore {
       allow delete: if isValidId(teacherId) && isAdmin();
     }
 
-    // --- Global Workspace & School Identity Config ---
+    // --- Global Workspace Config & Single-Claim Admin Lock ---
     match /workspaceConfig/{docId} {
-      allow get: if docId == 'global' && (isAdmin() || isActiveTeacher());
+      allow get: if (docId == 'global' && (isAdmin() || isActiveTeacher())) ||
+        (docId == 'adminClaim' && isAdmin());
       allow list: if isAdmin();
-      allow create, update: if docId == 'global' && isAdmin() &&
-        isValidGlobalWorkspaceConfig(incoming());
+      allow create: if (
+        docId == 'global' && isAdmin() && isValidGlobalWorkspaceConfig(incoming())
+      ) || (
+        docId == 'adminClaim' &&
+        isSignedIn() &&
+        !exists(/databases/$(database)/documents/workspaceConfig/adminClaim) &&
+        isValidAdminClaim(incoming()) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          isBootstrappedAdminEmail() ||
+          authHasSyntheticUsername() ||
+          (request.auth.token.email is string && authEmailLower() == 'websdn3purwosari@gmail.com')
+        )
+      );
+      allow update: if (
+        docId == 'global' && isAdmin() && isValidGlobalWorkspaceConfig(incoming())
+      ) || (
+        docId == 'adminClaim' &&
+        isAdmin() &&
+        isValidAdminClaim(incoming()) &&
+        incoming().createdAt == existing().createdAt
+      );
       allow delete: if docId == 'global' && isAdmin();
     }
 
@@ -437,11 +560,10 @@ service cloud.firestore {
     match /classes/{classId} {
       allow get: if isValidId(classId) && (
         isAdmin() ||
-        (isActiveTeacher() && authEmailLower() in existing().assignedTeacherEmails)
+        (isActiveTeacher() && classAllowsCurrentTeacher(existing()))
       );
       allow list: if isAdmin() || (
-        isActiveTeacher() &&
-        authEmailLower() in existing().assignedTeacherEmails
+        isActiveTeacher() && classAllowsCurrentTeacher(existing())
       );
       allow create: if isValidId(classId) && isAdmin() &&
         isValidSharedClassDocument(incoming(), classId) &&
@@ -449,7 +571,7 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if isValidId(classId) && (
         isAdmin() ||
-        (isActiveTeacher() && authEmailLower() in existing().assignedTeacherEmails)
+        (isActiveTeacher() && classAllowsCurrentTeacher(existing()))
       ) &&
         isValidSharedClassDocument(incoming(), classId) &&
         incoming().ownerUid == existing().ownerUid &&
@@ -457,6 +579,9 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         (isAdmin() || (
           incoming().assignedTeacherEmails == existing().assignedTeacherEmails &&
+          (!('assignedTeacherUsernames' in existing())
+            ? !('assignedTeacherUsernames' in incoming())
+            : ('assignedTeacherUsernames' in incoming() && incoming().assignedTeacherUsernames == existing().assignedTeacherUsernames)) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'phase', 'schoolIdentity', 'classIdentity',
             'gradingConfig', 'reminders', 'updatedAt', 'syncedAt'

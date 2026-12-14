@@ -26,7 +26,9 @@ export type AppModuleId =
 export interface TeacherAccount {
   id: string;
   name: string;
-  email: string;
+  username: string;
+  authUid?: string;
+  email?: string;
   nip: string;
   active: boolean;
   assignedClassIds: string[];
@@ -81,6 +83,7 @@ export interface ClassMetadata {
   classIdentity: ClassIdentity;
   gradingConfig: GradingConfig;
   reminders?: AcademicReminder[];
+  assignedTeacherUsernames?: string[];
   assignedTeacherEmails?: string[];
   updatedAt: string;
 }

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -43,6 +44,38 @@ async function startServer() {
       ok: true,
       service: 'nilaibaik-api',
     });
+  });
+
+  // --- Optional Admin First-Time Activation Bootstrap Verification ---
+  app.get('/api/auth/admin-bootstrap-status', (_req, res) => {
+    const configured = (process.env.ADMIN_BOOTSTRAP_CODE ?? '').trim();
+    res.json({
+      bootstrapCodeRequired: configured.length > 0,
+    });
+  });
+
+  app.post('/api/auth/verify-admin-bootstrap', (req, res) => {
+    const configured = (process.env.ADMIN_BOOTSTRAP_CODE ?? '').trim();
+    if (!configured) {
+      res.json({ ok: true, bootstrapCodeRequired: false });
+      return;
+    }
+    const provided = String((req.body as { code?: unknown })?.code ?? '').trim();
+    const expectedBuf = Buffer.from(configured, 'utf8');
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const isMatch =
+      expectedBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, providedBuf);
+
+    if (!isMatch) {
+      res.status(403).json({
+        ok: false,
+        error: 'Kode aktivasi Admin tidak cocok. Periksa ADMIN_BOOTSTRAP_CODE di pengaturan server.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, bootstrapCodeRequired: true });
   });
 
   // --- Gemini AI Multi-Turn Teacher Assistant ---

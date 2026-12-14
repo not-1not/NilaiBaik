@@ -41,11 +41,17 @@ import {
 import { useClassroomTimers } from './hooks/useClassroomTimers';
 import { useTheme } from './hooks/useTheme';
 import {
+  activateAdminAccount,
+  changeCurrentUserPassword,
+  checkAdminBootstrapStatus,
+  clearWorkspaceAccessToken,
+  connectGoogleWorkspaceForAdmin,
   createFirestoreSyncCache,
   getWorkspaceAccessToken,
   loadWorkspaceFromFirestore,
-  signInWithGoogleRole,
-  signInWithGoogleWorkspace,
+  sendAdminPasswordReset,
+  signInAdminWithIdentifierPassword,
+  signInTeacherWithUsernamePassword,
   signOutGoogle,
   subscribeAuth,
   syncWorkspaceToFirestore,
@@ -91,7 +97,7 @@ import {
   getAccessibleClassesForRole,
   mergeCloudAndLocalWorkspaces,
   sanitizeDocId,
-  syncAssignedEmailsAcrossClasses,
+  syncAssignedTeachersAcrossClasses,
 } from './utils/workspaceMerge';
 
 function normalizeRestoredClassBundle(raw: unknown): ClassBundle | null {
@@ -225,6 +231,9 @@ function normalizeRestoredClassBundle(raw: unknown): ClassBundle | null {
       ...template.meta,
       ...candidate.meta,
       id: safeClassId,
+      assignedTeacherUsernames: Array.isArray(candidate.meta.assignedTeacherUsernames)
+        ? candidate.meta.assignedTeacherUsernames
+        : [],
       assignedTeacherEmails: Array.isArray(candidate.meta.assignedTeacherEmails)
         ? candidate.meta.assignedTeacherEmails
         : [],
@@ -306,6 +315,7 @@ function NilaiBaikWorkspace() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authBusyRole, setAuthBusyRole] = useState<'admin' | 'teacher' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [bootstrapCodeRequired, setBootstrapCodeRequired] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<
     'idle' | 'syncing' | 'synced' | 'error'
   >('idle');
@@ -371,6 +381,11 @@ function NilaiBaikWorkspace() {
   const activeTimerBadge = timers.countdownRunning
     ? formatCountdownMs(timers.countdownRemainingMs).formatted
     : null;
+
+  // Check whether optional server ADMIN_BOOTSTRAP_CODE is configured
+  useEffect(() => {
+    void checkAdminBootstrapStatus().then(setBootstrapCodeRequired);
+  }, []);
 
   // Boot: load IndexedDB local Admin cache & strip any residual sample class
   useEffect(() => {
@@ -504,7 +519,7 @@ function NilaiBaikWorkspace() {
               ? cloud.globalSchoolIdentity
               : localCache.globalSchoolIdentity;
 
-          const syncedClasses = syncAssignedEmailsAcrossClasses(
+          const syncedClasses = syncAssignedTeachersAcrossClasses(
             merged.classes,
             resolvedTeachers
           );
@@ -560,7 +575,7 @@ function NilaiBaikWorkspace() {
           const accessible = getAccessibleClassesForRole(
             cloud.classes,
             'teacher',
-            session.user.email,
+            session.username || session.user.email,
             session.teacherAccount
           );
           const validTeacherActive = accessible.some(
@@ -592,11 +607,16 @@ function NilaiBaikWorkspace() {
         if (!cancelled) {
           cloudLoadedUidRef.current = null;
           setCloudSyncStatus('error');
-          notify(
-            'error',
+          const rawMsg =
             err instanceof Error
               ? err.message
-              : 'Gagal memuat data dari Database Cloud.'
+              : 'Gagal memuat data dari Database Cloud.';
+          const isPermissionIssue = rawMsg.toLowerCase().includes('permission');
+          notify(
+            'error',
+            isPermissionIssue
+              ? 'Akses database ditolak aturan keamanan Firestore. Pastikan firestore.rules terbaru sudah dipublikasikan di Firebase Console.'
+              : rawMsg
           );
         }
       } finally {
@@ -721,27 +741,25 @@ function NilaiBaikWorkspace() {
     [updateActiveClass]
   );
 
-  const handleLoginWithRole = useCallback(
-    async (mode: 'admin' | 'teacher') => {
+  const handleSignInTeacher = useCallback(
+    async (username: string, password: string) => {
       setAuthBusy(true);
-      setAuthBusyRole(mode);
+      setAuthBusyRole('teacher');
       setAuthError(null);
       try {
-        const nextSession = await signInWithGoogleRole(mode);
+        const nextSession = await signInTeacherWithUsernamePassword(username, password);
         setSession(nextSession);
         notify(
           'success',
-          nextSession.role === 'admin'
-            ? `Selamat datang Admin (${nextSession.user.email}). Portal Admin & Google Drive siap.`
-            : `Selamat datang, ${
-                nextSession.teacherAccount?.name || nextSession.user.displayName || nextSession.user.email
-              }. Mengarahkan ke kelas Anda.`
+          `Selamat datang, ${
+            nextSession.teacherAccount?.name || '@' + nextSession.username
+          }. Mengarahkan ke kelas Anda.`
         );
       } catch (err) {
         const msg =
           err instanceof Error
             ? err.message
-            : 'Gagal masuk dengan akun Google. Silakan coba lagi.';
+            : 'Gagal masuk sebagai Guru. Silakan coba lagi.';
         setAuthError(msg);
         notify('error', msg);
       } finally {
@@ -752,33 +770,154 @@ function NilaiBaikWorkspace() {
     [notify]
   );
 
+  const handleSignInAdmin = useCallback(
+    async (identifier: string, password: string) => {
+      setAuthBusy(true);
+      setAuthBusyRole('admin');
+      setAuthError(null);
+      try {
+        const nextSession = await signInAdminWithIdentifierPassword(identifier, password);
+        setSession(nextSession);
+        notify(
+          'success',
+          `Selamat datang Admin (@${nextSession.username}). Portal Admin siap.`
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Gagal masuk sebagai Admin. Silakan coba lagi.';
+        setAuthError(msg);
+        notify('error', msg);
+      } finally {
+        setAuthBusy(false);
+        setAuthBusyRole(null);
+      }
+    },
+    [notify]
+  );
+
+  const handleActivateAdmin = useCallback(
+    async (params: {
+      username: string;
+      email: string;
+      password: string;
+      bootstrapCode?: string;
+    }) => {
+      setAuthBusy(true);
+      setAuthBusyRole('admin');
+      setAuthError(null);
+      try {
+        const nextSession = await activateAdminAccount(params);
+        setSession(nextSession);
+        notify(
+          'success',
+          `Akun Admin (@${nextSession.username}) berhasil diaktifkan! Selamat datang di Portal Admin.`
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengaktifkan akun Admin.';
+        setAuthError(msg);
+        notify('error', msg);
+      } finally {
+        setAuthBusy(false);
+        setAuthBusyRole(null);
+      }
+    },
+    [notify]
+  );
+
+  const handleResetAdminPassword = useCallback(async (): Promise<boolean> => {
+    setAuthBusy(true);
+    setAuthBusyRole('admin');
+    setAuthError(null);
+    try {
+      await sendAdminPasswordReset();
+      notify(
+        'success',
+        `Email reset kata sandi dikirim ke ${ADMIN_EMAIL}.`
+      );
+      return true;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengirim email reset kata sandi Admin.';
+      setAuthError(msg);
+      notify('error', msg);
+      return false;
+    } finally {
+      setAuthBusy(false);
+      setAuthBusyRole(null);
+    }
+  }, [notify]);
+
+  const handleChangePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      try {
+        await changeCurrentUserPassword(currentPassword, newPassword);
+        notify('success', 'Kata sandi akun berhasil diperbarui.');
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Gagal memperbarui kata sandi.';
+        notify('error', msg);
+        throw err;
+      }
+    },
+    [notify]
+  );
+
   const handleSignInWorkspace = useCallback(async (): Promise<string | null> => {
     setAuthBusy(true);
     setAuthBusyRole('admin');
     try {
-      const { user: signedUser, accessToken } = await signInWithGoogleWorkspace();
-      setSession((prev) => ({
-        user: signedUser,
-        role: 'admin',
-        teacherAccount: null,
-        hasWorkspaceToken: Boolean(accessToken),
-        ...(prev?.user.uid === signedUser.uid ? {} : {}),
-      }));
-      notify(
-        'success',
-        `Akses Google Drive & Sheets terhubung untuk Admin (${signedUser.email}).`
+      const { googleEmail, accessToken } = await connectGoogleWorkspaceForAdmin();
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              hasWorkspaceToken: Boolean(accessToken),
+              workspaceEmail: googleEmail,
+            }
+          : prev
       );
+      if (accessToken) {
+        notify(
+          'success',
+          `Google Drive & Sheets terhubung (${googleEmail || ADMIN_EMAIL}).`
+        );
+      } else {
+        notify('info', 'Otorisasi Google selesai, tetapi token akses tidak diterima.');
+      }
       return accessToken;
     } catch (err) {
       notify(
         'error',
-        err instanceof Error ? err.message : 'Login Google Drive dibatalkan atau gagal.'
+        err instanceof Error
+          ? err.message
+          : 'Koneksi Google Drive & Sheets dibatalkan atau gagal.'
       );
       return null;
     } finally {
       setAuthBusy(false);
       setAuthBusyRole(null);
     }
+  }, [notify]);
+
+  const handleDisconnectGoogleWorkspace = useCallback(() => {
+    clearWorkspaceAccessToken();
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            hasWorkspaceToken: false,
+            workspaceEmail: null,
+          }
+        : prev
+    );
+    notify('info', 'Koneksi Google Drive & Sheets diputuskan.');
   }, [notify]);
 
   const handleSignOut = async () => {
@@ -796,7 +935,7 @@ function NilaiBaikWorkspace() {
 
   const handleManualCloudSync = useCallback(async () => {
     if (!session || session.role !== 'admin') {
-      await handleLoginWithRole('admin');
+      notify('error', 'Hanya Admin yang dapat memicu sinkronisasi penuh Cloud.');
       return;
     }
     setCloudSyncStatus('syncing');
@@ -831,7 +970,6 @@ function NilaiBaikWorkspace() {
     raporTemplates,
     teacherAccounts,
     globalSchoolIdentity,
-    handleLoginWithRole,
     notify,
   ]);
 
@@ -857,7 +995,7 @@ function NilaiBaikWorkspace() {
     };
 
     setClasses((prev) =>
-      syncAssignedEmailsAcrossClasses([...prev, newBundle], teacherAccounts)
+      syncAssignedTeachersAcrossClasses([...prev, newBundle], teacherAccounts)
     );
     setActiveClassId(newBundle.meta.id);
     setActiveModule('students');
@@ -894,7 +1032,7 @@ function NilaiBaikWorkspace() {
   const handleConfirmCloneClass = (cloned: ClassBundle) => {
     if (session?.role !== 'admin') return;
     setClasses((prev) =>
-      syncAssignedEmailsAcrossClasses([...prev, cloned], teacherAccounts)
+      syncAssignedTeachersAcrossClasses([...prev, cloned], teacherAccounts)
     );
     setActiveClassId(cloned.meta.id);
     setActiveModule('dashboard');
@@ -909,7 +1047,7 @@ function NilaiBaikWorkspace() {
       if (session?.role !== 'admin') return;
       setTeacherAccounts(nextAccounts);
       setClasses((prevClasses) =>
-        syncAssignedEmailsAcrossClasses(prevClasses, nextAccounts)
+        syncAssignedTeachersAcrossClasses(prevClasses, nextAccounts)
       );
     },
     [session]
@@ -969,7 +1107,7 @@ function NilaiBaikWorkspace() {
       setGlobalSchoolIdentity(payload.globalSchoolIdentity);
     }
 
-    setClasses(syncAssignedEmailsAcrossClasses(sanitizedClasses, nextTeachers));
+    setClasses(syncAssignedTeachersAcrossClasses(sanitizedClasses, nextTeachers));
     const nextActive = sanitizedClasses.some(
       (c) => c.meta.id === payload.activeClassId
     )
@@ -1092,9 +1230,12 @@ function NilaiBaikWorkspace() {
           isBusy={authBusy}
           busyRole={authBusyRole}
           errorMessage={authError}
+          bootstrapCodeRequired={bootstrapCodeRequired}
           onToggleTheme={toggleTheme}
-          onSignInTeacher={() => void handleLoginWithRole('teacher')}
-          onSignInAdmin={() => void handleLoginWithRole('admin')}
+          onSignInTeacher={handleSignInTeacher}
+          onSignInAdmin={handleSignInAdmin}
+          onActivateAdmin={handleActivateAdmin}
+          onResetAdminPassword={handleResetAdminPassword}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
@@ -1142,6 +1283,8 @@ function NilaiBaikWorkspace() {
           totalClassCount={classes.length}
           user={session.user}
           userRole={session.role}
+          username={session.username}
+          workspaceEmail={session.workspaceEmail}
           teacherAccount={session.teacherAccount}
           syncStatus={cloudSyncStatus}
           timers={timers}
@@ -1155,6 +1298,7 @@ function NilaiBaikWorkspace() {
               meta: { ...prev.meta, reminders },
             }))
           }
+          onChangePassword={handleChangePassword}
           onNotify={notify}
           onSignOut={() => void handleSignOut()}
         />
@@ -1168,6 +1312,9 @@ function NilaiBaikWorkspace() {
               globalSchoolIdentity={globalSchoolIdentity}
               raporTemplates={raporTemplates}
               user={session.user}
+              adminUsername={session.username}
+              hasWorkspaceToken={session.hasWorkspaceToken}
+              workspaceEmail={session.workspaceEmail}
               cloudSyncStatus={cloudSyncStatus}
               theme={theme}
               onOpenClass={(classId, target = 'dashboard') => {
@@ -1182,6 +1329,7 @@ function NilaiBaikWorkspace() {
               onSaveGlobalSchoolIdentity={handleSaveGlobalSchoolIdentity}
               onRestoreBackup={handleRestoreBackup}
               onRequestGoogleSignIn={handleSignInWorkspace}
+              onDisconnectGoogleWorkspace={handleDisconnectGoogleWorkspace}
               onManualCloudSync={handleManualCloudSync}
               onNotify={notify}
             />
@@ -1198,7 +1346,7 @@ function NilaiBaikWorkspace() {
                     Belum Ada Kelas yang Ditugaskan
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Akun Guru Anda (<strong>{session.user.email}</strong>) sudah terverifikasi aktif, namun Admin sekolah belum menugaskan kelas ke akun ini. Hubungi Admin (<strong>{ADMIN_EMAIL}</strong>) untuk menugaskan rombel Anda.
+                    Akun Guru Anda (<strong className="font-mono">@{session.username}</strong>) sudah aktif, namun Admin sekolah belum menugaskan kelas ke akun ini. Hubungi Admin (<strong>{ADMIN_EMAIL}</strong>) untuk menugaskan rombel Anda.
                   </p>
                 </div>
                 <div className="pt-2 flex justify-center">
@@ -1464,7 +1612,7 @@ function NilaiBaikWorkspace() {
               {activeModule === 'grades' && (
                 <GradesView
                   activeClass={activeClass}
-                  userEmail={session.user.email ?? null}
+                  userEmail={session.workspaceEmail ?? null}
                   canUseGoogleWorkspace={isAdmin}
                   onUpdateScoreSheet={(subjectId: string, sheet: SubjectScoreSheet) =>
                     updateActiveClass((prev) => ({
@@ -1534,7 +1682,7 @@ function NilaiBaikWorkspace() {
               {activeModule === 'reports' && (
                 <ReportsView
                   activeClass={activeClass}
-                  userEmail={session.user.email ?? null}
+                  userEmail={session.workspaceEmail ?? null}
                   canUseGoogleWorkspace={isAdmin}
                   templateStore={raporTemplates}
                   onUpdateTemplateStore={updateTemplateStore}
@@ -1550,6 +1698,9 @@ function NilaiBaikWorkspace() {
                   raporTemplates={raporTemplates}
                   user={session.user}
                   userRole={session.role}
+                  username={session.username}
+                  hasWorkspaceToken={session.hasWorkspaceToken}
+                  workspaceEmail={session.workspaceEmail}
                   cloudSyncStatus={cloudSyncStatus}
                   theme={theme}
                   onSetTheme={setTheme}
@@ -1562,6 +1713,8 @@ function NilaiBaikWorkspace() {
                   onRequestClearClass={() => setShowClearConfirm(true)}
                   onRequestDeleteClass={() => setShowDeleteClassConfirm(true)}
                   onRequestGoogleSignIn={handleSignInWorkspace}
+                  onDisconnectGoogleWorkspace={handleDisconnectGoogleWorkspace}
+                  onChangePassword={handleChangePassword}
                   onManualCloudSync={handleManualCloudSync}
                   onNotify={notify}
                 />

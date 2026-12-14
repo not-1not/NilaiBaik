@@ -1,10 +1,17 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import { deleteApp, getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -37,13 +44,25 @@ import type {
   UserRole,
 } from '../types/nilai';
 import { DEFAULT_KATROL_FINAL, DEFAULT_KATROL_QUICK } from '../utils/calculations';
-import { normalizeRaporTemplate, PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI } from '../utils/raporTemplates';
+import {
+  normalizeRaporTemplate,
+  PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI,
+} from '../utils/raporTemplates';
 import {
   ADMIN_EMAIL,
+  DEFAULT_ADMIN_USERNAME,
+  deriveUsernameFromTeacherAccount,
+  extractUsernameFromAuthEmail,
   isAllowedAdminEmail,
+  isReservedAdminUsername,
+  isSyntheticAuthEmail,
+  isValidUsername,
   normalizeEmail,
+  normalizeUsername,
+  resolveAdminLoginCandidateEmails,
   sanitizeDocId,
-  syncAssignedEmailsAcrossClasses,
+  syncAssignedTeachersAcrossClasses,
+  usernameToAuthEmail,
 } from '../utils/workspaceMerge';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -51,7 +70,7 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
-export { ADMIN_EMAIL };
+export { ADMIN_EMAIL, DEFAULT_ADMIN_USERNAME };
 
 export enum OperationType {
   CREATE = 'create',
@@ -141,125 +160,276 @@ for (const scope of WORKSPACE_SCOPES) {
   adminProvider.addScope(scope);
 }
 
-const teacherProvider = new GoogleAuthProvider();
-teacherProvider.setCustomParameters({ prompt: 'select_account' });
-
 let isSigningIn = false;
-// Access token is kept strictly in memory (never in localStorage or sessionStorage)
+// Google Workspace OAuth access token & email kept strictly in memory
 let cachedAccessToken: string | null = null;
+let cachedWorkspaceEmail: string | null = null;
 
 export interface AuthenticatedSession {
   user: User;
   role: UserRole;
+  username: string;
   teacherAccount: TeacherAccount | null;
   hasWorkspaceToken: boolean;
+  workspaceEmail: string | null;
+}
+
+function getFirebaseErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    return String((err as { code?: unknown }).code ?? '');
+  }
+  return '';
+}
+
+export function formatFirebaseAuthError(
+  err: unknown,
+  context: 'login' | 'activate' | 'provision' | 'password' | 'workspace' = 'login'
+): string {
+  const code = getFirebaseErrorCode(err);
+  const currentHost =
+    typeof window !== 'undefined' ? window.location.hostname : 'domain aplikasi';
+
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return `Penyedia login Email/Password belum diaktifkan di Firebase Console. Buka Firebase Console (project ${firebaseConfig.projectId}) → Authentication → Sign-in method → aktifkan "Email/Password", lalu coba lagi.`;
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return context === 'password'
+        ? 'Kata sandi saat ini tidak cocok. Periksa kembali lalu ulangi.'
+        : 'Username/email atau kata sandi tidak cocok. Periksa kembali penulisan huruf dan angka.';
+    case 'auth/email-already-in-use':
+      if (context === 'provision') {
+        return 'Username tersebut sudah terdaftar di sistem autentikasi. Gunakan variasi username lain yang unik.';
+      }
+      return 'Email/username tersebut sudah terdaftar di Firebase Authentication.';
+    case 'auth/weak-password':
+      return 'Kata sandi terlalu lemah. Gunakan minimal 6 karakter (disarankan 8+ karakter untuk Admin).';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percobaan login gagal dalam waktu singkat. Tunggu beberapa menit lalu coba lagi.';
+    case 'auth/network-request-failed':
+      return 'Gagal terhubung ke layanan autentikasi. Periksa koneksi internet Anda.';
+    case 'auth/user-disabled':
+      return 'Akun ini telah dinonaktifkan pada layanan autentikasi.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Jendela otorisasi Google ditutup sebelum selesai.';
+    case 'auth/popup-blocked':
+      return 'Popup browser diblokir. Izinkan popup untuk situs ini agar dapat menghubungkan Google Drive & Sheets.';
+    case 'auth/unauthorized-domain':
+      return `Domain "${currentHost}" belum masuk Authorized Domains Firebase untuk otorisasi Google Drive/Sheets. Anda tetap bisa mengelola semua data aplikasi; untuk menghubungkan Google Drive, tambahkan "${currentHost}" di Firebase Console → Authentication → Settings → Authorized domains.`;
+    default:
+      return err instanceof Error && err.message
+        ? err.message
+        : 'Terjadi kendala saat memproses autentikasi. Silakan coba lagi.';
+  }
 }
 
 export function isAdminUser(user: User | null | undefined): boolean {
   return Boolean(user && isAllowedAdminEmail(user.email, user.emailVerified));
 }
 
+function buildTeacherAccountFromFirestoreDoc(
+  docId: string,
+  d: Record<string, unknown>,
+  fallbackEmail: string
+): TeacherAccount {
+  const rawEmail = String(d.email ?? fallbackEmail ?? '');
+  const rawUsername = String(d.username ?? d.usernameLower ?? '');
+  const username = deriveUsernameFromTeacherAccount({
+    id: docId,
+    username: rawUsername,
+    email: rawEmail,
+  });
+  return {
+    id: typeof d.id === 'string' ? d.id : docId,
+    name: String(d.name ?? username),
+    username,
+    ...(typeof d.authUid === 'string' && d.authUid ? { authUid: d.authUid } : {}),
+    ...(rawEmail ? { email: rawEmail } : {}),
+    nip: String(d.nip ?? ''),
+    active: Boolean(d.active),
+    assignedClassIds: Array.isArray(d.assignedClassIds)
+      ? d.assignedClassIds.map((x) => String(x))
+      : [],
+    updatedAt: String(d.updatedAt ?? new Date().toISOString()),
+  };
+}
+
 export async function resolveAuthenticatedSession(user: User): Promise<
   | { ok: true; session: AuthenticatedSession }
   | { ok: false; status: 'inactive' | 'unauthorized'; message: string }
 > {
-  if (!user.email || !user.emailVerified) {
-    return {
-      ok: false,
-      status: 'unauthorized',
-      message: 'Email akun Google Anda belum terverifikasi.',
-    };
-  }
+  const emailLower = normalizeEmail(user.email);
+  const syntheticUsername = extractUsernameFromAuthEmail(emailLower);
 
+  // 1. Verified Gmail Admin (backward compatible)
   if (isAdminUser(user)) {
     return {
       ok: true,
       session: {
         user,
         role: 'admin',
+        username: DEFAULT_ADMIN_USERNAME,
         teacherAccount: null,
         hasWorkspaceToken: Boolean(cachedAccessToken),
+        workspaceEmail: cachedWorkspaceEmail,
       },
     };
   }
 
-  const emailLower = normalizeEmail(user.email);
+  // 2. Check TeacherAccess first if synthetic username or verified email (to avoid noisy permission errors)
+  const accessKey = syntheticUsername || (user.emailVerified ? emailLower : '');
+  if (accessKey) {
+    try {
+      const accessSnap = await getDoc(doc(db, 'teacherAccess', accessKey));
+      if (accessSnap.exists()) {
+        const accessData = accessSnap.data() as {
+          active?: boolean;
+          teacherId?: string;
+          authUid?: string;
+          usernameLower?: string;
+          assignedClassIds?: unknown[];
+        };
+
+        if (accessData.authUid && accessData.authUid !== user.uid) {
+          return {
+            ok: false,
+            status: 'unauthorized',
+            message:
+              'Kredensial login tidak cocok dengan UID guru yang terdaftar. Hubungi Admin sekolah untuk mengatur ulang akses.',
+          };
+        }
+
+        if (accessData.active !== true) {
+          return {
+            ok: false,
+            status: 'inactive',
+            message: `Akun Guru "@${syntheticUsername || accessKey}" sedang dinonaktifkan oleh Admin. Hubungi Admin sekolah untuk mengaktifkan kembali.`,
+          };
+        }
+
+        let teacherAccount: TeacherAccount | null = null;
+        try {
+          const queryField = syntheticUsername ? 'usernameLower' : 'emailLower';
+          const accSnap = await getDocs(
+            query(
+              collection(db, 'teacherAccounts'),
+              where(queryField, '==', accessKey),
+              limit(1)
+            )
+          );
+          if (!accSnap.empty) {
+            teacherAccount = buildTeacherAccountFromFirestoreDoc(
+              accSnap.docs[0].id,
+              accSnap.docs[0].data() as Record<string, unknown>,
+              emailLower
+            );
+          }
+        } catch {
+          // Fall back to access record fields if needed
+        }
+
+        if (!teacherAccount) {
+          teacherAccount = {
+            id:
+              typeof accessData.teacherId === 'string'
+                ? accessData.teacherId
+                : sanitizeDocId(accessKey, 'guru'),
+            name: String(user.displayName || syntheticUsername || accessKey),
+            username: syntheticUsername || accessKey,
+            authUid: user.uid,
+            ...(emailLower ? { email: emailLower } : {}),
+            nip: '',
+            active: true,
+            assignedClassIds: Array.isArray(accessData.assignedClassIds)
+              ? accessData.assignedClassIds.map((x) => String(x))
+              : [],
+            updatedAt: new Date().toISOString(),
+          };
+        }
+
+        return {
+          ok: true,
+          session: {
+            user,
+            role: 'teacher',
+            username: teacherAccount.username,
+            teacherAccount,
+            hasWorkspaceToken: false,
+            workspaceEmail: null,
+          },
+        };
+      }
+    } catch (err) {
+      console.error('Failed to resolve teacherAccess:', err);
+    }
+  }
+
+  // 3. Check Single-Claim Admin UID (/admins/{uid} + /workspaceConfig/adminClaim)
   try {
-    const accessSnap = await getDoc(doc(db, 'teacherAccess', emailLower));
-    if (!accessSnap.exists()) {
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+    if (adminSnap.exists()) {
+      let claimedUsername = syntheticUsername || DEFAULT_ADMIN_USERNAME;
+      try {
+        const claimSnap = await getDoc(doc(db, 'workspaceConfig', 'adminClaim'));
+        if (claimSnap.exists()) {
+          const cData = claimSnap.data() as { adminUsernameLower?: string };
+          if (typeof cData.adminUsernameLower === 'string' && cData.adminUsernameLower) {
+            claimedUsername = cData.adminUsernameLower;
+          }
+        }
+      } catch {
+        // Ignore optional claim read
+      }
       return {
-        ok: false,
-        status: 'unauthorized',
-        message: `Email "${user.email}" belum terdaftar sebagai akun Guru atau Admin. Hubungi Admin sekolah (${ADMIN_EMAIL}) untuk mendaftarkan akun Anda.`,
+        ok: true,
+        session: {
+          user,
+          role: 'admin',
+          username: claimedUsername,
+          teacherAccount: null,
+          hasWorkspaceToken: Boolean(cachedAccessToken),
+          workspaceEmail: cachedWorkspaceEmail,
+        },
       };
     }
-
-    const accessData = accessSnap.data() as {
-      active?: boolean;
-      teacherId?: string;
-      assignedClassIds?: unknown[];
-    };
-
-    if (accessData.active !== true) {
-      return {
-        ok: false,
-        status: 'inactive',
-        message: `Akun Guru "${user.email}" sedang dinonaktifkan oleh Admin. Hubungi Admin sekolah untuk mengaktifkan kembali.`,
-      };
-    }
-
-    let teacherAccount: TeacherAccount | null = null;
-    const accSnap = await getDocs(
-      query(
-        collection(db, 'teacherAccounts'),
-        where('emailLower', '==', emailLower),
-        limit(1)
-      )
-    );
-    if (!accSnap.empty) {
-      const d = accSnap.docs[0].data();
-      teacherAccount = {
-        id: typeof d.id === 'string' ? d.id : accSnap.docs[0].id,
-        name: String(d.name ?? user.displayName ?? user.email),
-        email: String(d.email ?? user.email),
-        nip: String(d.nip ?? ''),
-        active: Boolean(d.active),
-        assignedClassIds: Array.isArray(d.assignedClassIds)
-          ? d.assignedClassIds.map((x) => String(x))
-          : [],
-        updatedAt: String(d.updatedAt ?? new Date().toISOString()),
-      };
-    } else {
-      teacherAccount = {
-        id: typeof accessData.teacherId === 'string' ? accessData.teacherId : sanitizeDocId(emailLower, 'guru'),
-        name: String(user.displayName || user.email),
-        email: user.email,
-        nip: '',
-        active: true,
-        assignedClassIds: Array.isArray(accessData.assignedClassIds)
-          ? accessData.assignedClassIds.map((x) => String(x))
-          : [],
-        updatedAt: new Date().toISOString(),
-      };
-    }
-
-    return {
-      ok: true,
-      session: {
-        user,
-        role: 'teacher',
-        teacherAccount,
-        hasWorkspaceToken: false,
-      },
-    };
-  } catch (err) {
-    console.error('Failed to resolve teacher access:', err);
-    return {
-      ok: false,
-      status: 'unauthorized',
-      message: 'Gagal memverifikasi hak akses akun di database. Pastikan koneksi internet stabil dan coba lagi.',
-    };
+  } catch {
+    // User is not an Admin
   }
+
+  try {
+    const claimSnap = await getDoc(doc(db, 'workspaceConfig', 'adminClaim'));
+    if (claimSnap.exists()) {
+      const claimData = claimSnap.data() as {
+        adminUid?: string;
+        adminUsernameLower?: string;
+      };
+      if (claimData.adminUid === user.uid) {
+        return {
+          ok: true,
+          session: {
+            user,
+            role: 'admin',
+            username: claimData.adminUsernameLower || DEFAULT_ADMIN_USERNAME,
+            teacherAccount: null,
+            hasWorkspaceToken: Boolean(cachedAccessToken),
+            workspaceEmail: cachedWorkspaceEmail,
+          },
+        };
+      }
+    }
+  } catch {
+    // Not claimed admin
+  }
+
+  return {
+    ok: false,
+    status: 'unauthorized',
+    message: syntheticUsername
+      ? `Username "@${syntheticUsername}" belum terdaftar atau tidak memiliki izin aktif. Hubungi Admin sekolah (${ADMIN_EMAIL}).`
+      : `Akun "${user.email || user.uid}" belum terdaftar sebagai Admin atau Guru aktif.`,
+  };
 }
 
 export function subscribeAuth(
@@ -271,6 +441,7 @@ export function subscribeAuth(
     const myToken = ++activeToken;
     if (!user) {
       cachedAccessToken = null;
+      cachedWorkspaceEmail = null;
       onSessionChanged(null);
       return;
     }
@@ -283,6 +454,7 @@ export function subscribeAuth(
       if (myToken !== activeToken) return;
       if (!resolved.ok) {
         cachedAccessToken = null;
+        cachedWorkspaceEmail = null;
         await signOut(auth);
         onSessionChanged(null, resolved.message);
         return;
@@ -292,63 +464,360 @@ export function subscribeAuth(
   });
 }
 
-export async function signInWithGoogleRole(
-  mode: 'admin' | 'teacher' | 'auto' = 'auto'
+export async function signInTeacherWithUsernamePassword(
+  rawUsername: string,
+  password: string
 ): Promise<AuthenticatedSession> {
+  const username = normalizeUsername(rawUsername);
+  if (!isValidUsername(username)) {
+    throw new Error(
+      'Username guru minimal 3 karakter dan hanya boleh huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).'
+    );
+  }
+  if (isReservedAdminUsername(username)) {
+    throw new Error(
+      'Username "admin" khusus untuk Portal Admin. Silakan masuk melalui kartu Admin.'
+    );
+  }
+  if (!password) {
+    throw new Error('Kata sandi wajib diisi.');
+  }
+
   try {
     isSigningIn = true;
-    const chosenProvider = mode === 'admin' ? adminProvider : teacherProvider;
-    const result = await signInWithPopup(auth, chosenProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-
-    const resolved = await resolveAuthenticatedSession(result.user);
+    const authEmail = usernameToAuthEmail(username);
+    const cred = await signInWithEmailAndPassword(auth, authEmail, password);
+    const resolved = await resolveAuthenticatedSession(cred.user);
     if (!resolved.ok) {
-      cachedAccessToken = null;
       await signOut(auth);
       throw new Error(resolved.message);
     }
-
-    if (mode === 'admin' && resolved.session.role !== 'admin') {
-      cachedAccessToken = null;
+    if (resolved.session.role !== 'teacher') {
       await signOut(auth);
-      throw new Error(
-        `Email "${result.user.email}" adalah akun Guru, bukan Admin (${ADMIN_EMAIL}). Silakan masuk menggunakan tombol "Masuk sebagai Guru".`
-      );
+      throw new Error('Akun ini terdaftar sebagai Admin. Silakan masuk melalui kartu Admin.');
+    }
+    cachedAccessToken = null;
+    cachedWorkspaceEmail = null;
+    return resolved.session;
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'login'));
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function signInAdminWithIdentifierPassword(
+  rawIdentifier: string,
+  password: string
+): Promise<AuthenticatedSession> {
+  const candidates = resolveAdminLoginCandidateEmails(rawIdentifier);
+  if (candidates.length === 0) {
+    throw new Error(
+      `Masukkan username Admin (contoh: admin) atau email Admin terdaftar (${ADMIN_EMAIL}).`
+    );
+  }
+  if (!password) {
+    throw new Error('Kata sandi Admin wajib diisi.');
+  }
+
+  try {
+    isSigningIn = true;
+    let signedUser: User | null = null;
+    let lastError: unknown = null;
+
+    for (const candidateEmail of candidates) {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, candidateEmail, password);
+        signedUser = cred.user;
+        break;
+      } catch (err) {
+        lastError = err;
+        const code = getFirebaseErrorCode(err);
+        if (code !== 'auth/invalid-credential' && code !== 'auth/user-not-found') {
+          throw err;
+        }
+      }
     }
 
-    if (resolved.session.role === 'admin') {
-      cachedAccessToken = credential?.accessToken ?? cachedAccessToken ?? null;
-    } else {
-      cachedAccessToken = null;
+    if (!signedUser) {
+      throw lastError ?? new Error('Username/email atau kata sandi Admin tidak cocok.');
+    }
+
+    const resolved = await resolveAuthenticatedSession(signedUser);
+    if (!resolved.ok) {
+      await signOut(auth);
+      throw new Error(resolved.message);
+    }
+    if (resolved.session.role !== 'admin') {
+      await signOut(auth);
+      throw new Error(
+        `Akun "@${resolved.session.username}" adalah akun Guru, bukan Admin. Silakan masuk melalui kartu Guru.`
+      );
+    }
+    return resolved.session;
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'login'));
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function checkAdminBootstrapStatus(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/auth/admin-bootstrap-status');
+    if (!res.ok) return false;
+    const data = (await res.json()) as { bootstrapCodeRequired?: boolean };
+    return Boolean(data.bootstrapCodeRequired);
+  } catch {
+    return false;
+  }
+}
+
+export async function activateAdminAccount(params: {
+  username: string;
+  email: string;
+  password: string;
+  bootstrapCode?: string;
+}): Promise<AuthenticatedSession> {
+  const username = normalizeUsername(params.username);
+  const email = normalizeEmail(params.email);
+
+  if (!isValidUsername(username)) {
+    throw new Error(
+      'Username Admin minimal 3 karakter dan hanya boleh huruf kecil, angka, titik (.), garis bawah (_), atau hubung (-).'
+    );
+  }
+  if (email !== ADMIN_EMAIL) {
+    throw new Error(
+      `Email Admin harus sesuai email terdaftar sekolah (${ADMIN_EMAIL}).`
+    );
+  }
+  if (params.password.length < 8) {
+    throw new Error('Kata sandi Admin minimal 8 karakter.');
+  }
+
+  // Optional server bootstrap check when ADMIN_BOOTSTRAP_CODE is configured
+  const verifyRes = await fetch('/api/auth/verify-admin-bootstrap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: params.bootstrapCode ?? '' }),
+  });
+  if (!verifyRes.ok) {
+    const body = (await verifyRes.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || 'Kode aktivasi Admin tidak valid.');
+  }
+
+  try {
+    isSigningIn = true;
+    let user: User | null = null;
+    const syntheticEmail = usernameToAuthEmail(username);
+
+    // Prefer real ADMIN_EMAIL when username is 'admin' so email password reset also works on same UID
+    const primaryCandidate =
+      username === DEFAULT_ADMIN_USERNAME ? ADMIN_EMAIL : syntheticEmail;
+
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        primaryCandidate,
+        params.password
+      );
+      user = cred.user;
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      if (code === 'auth/email-already-in-use' && primaryCandidate === ADMIN_EMAIL) {
+        // Fallback: Gmail already existed (e.g. Google provider), create synthetic username credential
+        const fallbackCred = await createUserWithEmailAndPassword(
+          auth,
+          syntheticEmail,
+          params.password
+        );
+        user = fallbackCred.user;
+      } else {
+        throw err;
+      }
+    }
+
+    await updateProfile(user, { displayName: `Admin (${username})` }).catch(() => {});
+
+    // Atomically lock adminClaim + admins/{uid}
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'workspaceConfig', 'adminClaim'), {
+        adminUid: user.uid,
+        adminUsernameLower: username,
+        adminEmail: ADMIN_EMAIL,
+        createdAt: serverTimestamp(),
+        syncedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'admins', user.uid), {
+        uid: user.uid,
+        email: user.email || ADMIN_EMAIL,
+        role: 'admin',
+        createdAt: serverTimestamp(),
+        syncedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (claimErr) {
+      await signOut(auth).catch(() => {});
+      const msg = claimErr instanceof Error ? claimErr.message : String(claimErr);
+      if (msg.toLowerCase().includes('permission')) {
+        throw new Error(
+          'Portal Admin sudah pernah diaktivasi sebelumnya (atau aturan firestore.rules terbaru belum dipublikasikan di Firebase Console). Silakan gunakan tab Masuk Admin jika sudah pernah aktivasi.'
+        );
+      }
+      throw claimErr;
     }
 
     return {
-      ...resolved.session,
+      user,
+      role: 'admin',
+      username,
+      teacherAccount: null,
       hasWorkspaceToken: Boolean(cachedAccessToken),
+      workspaceEmail: cachedWorkspaceEmail,
     };
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'activate'));
   } finally {
     isSigningIn = false;
+  }
+}
+
+export async function sendAdminPasswordReset(): Promise<void> {
+  try {
+    await sendPasswordResetEmail(auth, ADMIN_EMAIL);
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'login'));
+  }
+}
+
+export async function provisionTeacherAuthAccount(params: {
+  username: string;
+  password: string;
+  displayName: string;
+}): Promise<{ authUid: string; authEmail: string; username: string }> {
+  const username = normalizeUsername(params.username);
+  if (!isValidUsername(username)) {
+    throw new Error(
+      'Username guru minimal 3 karakter (huruf kecil, angka, titik, garis bawah, atau tanda hubung).'
+    );
+  }
+  if (isReservedAdminUsername(username)) {
+    throw new Error('Username tersebut dicadangkan untuk Admin sekolah.');
+  }
+  if (params.password.length < 6) {
+    throw new Error('Password awal guru minimal 6 karakter.');
+  }
+
+  const provisionAppName = `provision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const provisionApp = initializeApp(firebaseConfig, provisionAppName);
+  const provisionAuth = getAuth(provisionApp);
+
+  try {
+    const authEmail = usernameToAuthEmail(username);
+    const cred = await createUserWithEmailAndPassword(
+      provisionAuth,
+      authEmail,
+      params.password
+    );
+    await updateProfile(cred.user, {
+      displayName: params.displayName.trim().slice(0, 120) || username,
+    }).catch(() => {});
+    return {
+      authUid: cred.user.uid,
+      authEmail,
+      username,
+    };
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'provision'));
+  } finally {
+    await signOut(provisionAuth).catch(() => {});
+    await deleteApp(provisionApp).catch(() => {});
+  }
+}
+
+export async function changeCurrentUserPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Tidak ada sesi pengguna yang aktif.');
+  }
+  if (!currentPassword) {
+    throw new Error('Kata sandi saat ini wajib diisi.');
+  }
+  if (newPassword.length < 6) {
+    throw new Error('Kata sandi baru minimal 6 karakter.');
+  }
+
+  try {
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    await updatePassword(user, newPassword);
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'password'));
+  }
+}
+
+// --- Isolated Secondary OAuth for Admin Google Drive & Sheets ---
+const WORKSPACE_APP_NAME = 'googleWorkspaceAuth';
+
+function getWorkspaceAuthInstance() {
+  const existing = getApps().find((a) => a.name === WORKSPACE_APP_NAME);
+  const wsApp = existing ?? initializeApp(firebaseConfig, WORKSPACE_APP_NAME);
+  return getAuth(wsApp);
+}
+
+export async function connectGoogleWorkspaceForAdmin(): Promise<{
+  googleEmail: string | null;
+  accessToken: string | null;
+}> {
+  const wsAuth = getWorkspaceAuthInstance();
+  try {
+    const result = await signInWithPopup(wsAuth, adminProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const token = credential?.accessToken ?? null;
+    const googleEmail = result.user.email ?? null;
+    cachedAccessToken = token;
+    cachedWorkspaceEmail = googleEmail;
+    return { googleEmail, accessToken: token };
+  } catch (err) {
+    throw new Error(formatFirebaseAuthError(err, 'workspace'));
+  } finally {
+    await signOut(wsAuth).catch(() => {});
   }
 }
 
 export async function signInWithGoogleWorkspace(): Promise<{
   user: User;
   accessToken: string | null;
+  googleEmail: string | null;
 }> {
-  const session = await signInWithGoogleRole('admin');
-  return { user: session.user, accessToken: cachedAccessToken };
+  const { googleEmail, accessToken } = await connectGoogleWorkspaceForAdmin();
+  if (!auth.currentUser) {
+    throw new Error('Silakan masuk sebagai Admin terlebih dahulu.');
+  }
+  return { user: auth.currentUser, accessToken, googleEmail };
 }
 
 export function getWorkspaceAccessToken(): string | null {
   return cachedAccessToken;
 }
 
+export function getWorkspaceAccountEmail(): string | null {
+  return cachedWorkspaceEmail;
+}
+
 export function clearWorkspaceAccessToken(): void {
   cachedAccessToken = null;
+  cachedWorkspaceEmail = null;
 }
 
 export async function signOutGoogle(): Promise<void> {
   cachedAccessToken = null;
+  cachedWorkspaceEmail = null;
   await signOut(auth);
 }
 
@@ -384,7 +853,7 @@ export interface FirestoreSyncCache {
   templateSignatures: Map<string, string>;
   teacherIds: Set<string>;
   teacherSignatures: Map<string, string>;
-  teacherAccessById: Map<string, string>; // teacherId -> emailLower
+  teacherAccessById: Map<string, string>; // teacherId -> accessKey (usernameLower)
   teacherAccessSignatures: Map<string, string>;
 }
 
@@ -432,6 +901,16 @@ function buildSafeSchoolIdentity(si: SchoolIdentity): Record<string, unknown> {
 
 function buildClassMetaPayload(ownerUid: string, cls: ClassBundle) {
   const classId = sanitizeDocId(cls.meta.id, 'kelas');
+  const assignedTeacherUsernames = Array.from(
+    new Set(
+      (cls.meta.assignedTeacherUsernames ?? [])
+        .map((u) => normalizeUsername(u))
+        .filter((u) => isValidUsername(u))
+    )
+  )
+    .sort()
+    .slice(0, 50);
+
   const assignedTeacherEmails = Array.from(
     new Set(
       (cls.meta.assignedTeacherEmails ?? [])
@@ -466,6 +945,7 @@ function buildClassMetaPayload(ownerUid: string, cls: ClassBundle) {
         cls.meta.gradingConfig.roundingMode === 'decimal2' ? 'decimal2' : 'integer',
     },
     reminders: stripUndefinedDeep((cls.meta.reminders ?? []).slice(0, 200)),
+    assignedTeacherUsernames,
     assignedTeacherEmails,
     updatedAt: String(cls.meta.updatedAt || new Date().toISOString()).slice(0, 64),
   };
@@ -551,13 +1031,17 @@ function buildTemplatePayload(uid: string, tpl: RaporTemplateConfig) {
 
 function buildTeacherAccountPayload(uid: string, acc: TeacherAccount) {
   const teacherId = sanitizeDocId(acc.id, 'guru');
-  const emailLower = normalizeEmail(acc.email);
+  const usernameLower = deriveUsernameFromTeacherAccount(acc);
+  const resolvedEmail = normalizeEmail(acc.email) || usernameToAuthEmail(usernameLower);
   return {
     ownerUid: uid,
     id: teacherId,
     name: String(acc.name || 'Guru').slice(0, 160),
-    email: String(acc.email || emailLower).trim().slice(0, 254),
-    emailLower: emailLower.slice(0, 254),
+    username: usernameLower,
+    usernameLower,
+    authUid: String(acc.authUid ?? '').slice(0, 128),
+    email: resolvedEmail.slice(0, 254),
+    emailLower: resolvedEmail.slice(0, 254),
     nip: String(acc.nip ?? '').slice(0, 60),
     active: Boolean(acc.active),
     assignedClassIds: Array.from(new Set(acc.assignedClassIds ?? []))
@@ -569,10 +1053,13 @@ function buildTeacherAccountPayload(uid: string, acc: TeacherAccount) {
 
 function buildTeacherAccessPayload(uid: string, acc: TeacherAccount) {
   const teacherId = sanitizeDocId(acc.id, 'guru');
-  const emailLower = normalizeEmail(acc.email).slice(0, 254);
+  const usernameLower = deriveUsernameFromTeacherAccount(acc);
+  const resolvedEmail = normalizeEmail(acc.email) || usernameToAuthEmail(usernameLower);
   return {
     ownerUid: uid,
-    emailLower,
+    usernameLower,
+    authUid: String(acc.authUid ?? '').slice(0, 128),
+    emailLower: resolvedEmail.slice(0, 254),
     teacherId,
     active: Boolean(acc.active),
     assignedClassIds: Array.from(new Set(acc.assignedClassIds ?? []))
@@ -608,6 +1095,25 @@ export async function ensureUserRecords(
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, adminPath);
+    }
+
+    // Ensure adminClaim is initialized if Admin entered via verified Gmail first
+    try {
+      const claimRef = doc(db, 'workspaceConfig', 'adminClaim');
+      const claimSnap = await getDoc(claimRef);
+      if (!claimSnap.exists()) {
+        const claimedUsername =
+          extractUsernameFromAuthEmail(user.email) || DEFAULT_ADMIN_USERNAME;
+        await setDoc(claimRef, {
+          adminUid: uid,
+          adminUsernameLower: claimedUsername,
+          adminEmail: ADMIN_EMAIL,
+          createdAt: serverTimestamp(),
+          syncedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // Ignore if adminClaim already exists or is being initialized
     }
   }
 
@@ -651,20 +1157,29 @@ export async function ensureUserRecords(
 
 async function readClassDocumentsFromCollection(
   classesCollectionPath: string,
-  onlyForEmailLower?: string
+  teacherFilter?: { usernameLower?: string; emailLower?: string }
 ): Promise<
   Array<{
     ownerUid: string;
     bundle: ClassBundle;
   }>
 > {
-  const q = onlyForEmailLower
-    ? query(
-        collection(db, classesCollectionPath),
-        where('assignedTeacherEmails', 'array-contains', onlyForEmailLower),
-        limit(50)
-      )
-    : query(collection(db, classesCollectionPath), limit(100));
+  let q;
+  if (teacherFilter?.usernameLower) {
+    q = query(
+      collection(db, classesCollectionPath),
+      where('assignedTeacherUsernames', 'array-contains', teacherFilter.usernameLower),
+      limit(50)
+    );
+  } else if (teacherFilter?.emailLower) {
+    q = query(
+      collection(db, classesCollectionPath),
+      where('assignedTeacherEmails', 'array-contains', teacherFilter.emailLower),
+      limit(50)
+    );
+  } else {
+    q = query(collection(db, classesCollectionPath), limit(100));
+  }
 
   const classSnap = await getDocs(q);
   const results: Array<{ ownerUid: string; bundle: ClassBundle }> = [];
@@ -768,6 +1283,11 @@ async function readClassDocumentsFromCollection(
         classIdentity: cData.classIdentity,
         gradingConfig: cData.gradingConfig,
         reminders: Array.isArray(cData.reminders) ? cData.reminders : [],
+        assignedTeacherUsernames: Array.isArray(cData.assignedTeacherUsernames)
+          ? cData.assignedTeacherUsernames
+              .map((u) => normalizeUsername(String(u)))
+              .filter(Boolean)
+          : [],
         assignedTeacherEmails: Array.isArray(cData.assignedTeacherEmails)
           ? cData.assignedTeacherEmails.map((e) => normalizeEmail(String(e))).filter(Boolean)
           : [],
@@ -904,18 +1424,8 @@ export async function loadWorkspaceFromFirestore(
     try {
       const teacherSnap = await getDocs(query(collection(db, 'teacherAccounts'), limit(200)));
       for (const d of teacherSnap.docs) {
-        const data = d.data();
-        const acc: TeacherAccount = {
-          id: typeof data.id === 'string' ? data.id : d.id,
-          name: String(data.name ?? 'Guru'),
-          email: String(data.email ?? ''),
-          nip: String(data.nip ?? ''),
-          active: Boolean(data.active),
-          assignedClassIds: Array.isArray(data.assignedClassIds)
-            ? data.assignedClassIds.map((x) => String(x))
-            : [],
-          updatedAt: String(data.updatedAt ?? new Date().toISOString()),
-        };
+        const data = d.data() as Record<string, unknown>;
+        const acc = buildTeacherAccountFromFirestoreDoc(d.id, data, '');
         teacherAccounts.push(acc);
         if (syncCache) {
           syncCache.teacherIds.add(acc.id);
@@ -923,10 +1433,10 @@ export async function loadWorkspaceFromFirestore(
             acc.id,
             JSON.stringify(buildTeacherAccountPayload(String(data.ownerUid || uid), acc))
           );
-          const emailLower = normalizeEmail(acc.email);
-          syncCache.teacherAccessById.set(acc.id, emailLower);
+          const accessKey = deriveUsernameFromTeacherAccount(acc);
+          syncCache.teacherAccessById.set(acc.id, accessKey);
           syncCache.teacherAccessSignatures.set(
-            emailLower,
+            accessKey,
             JSON.stringify(buildTeacherAccessPayload(String(data.ownerUid || uid), acc))
           );
         }
@@ -939,10 +1449,19 @@ export async function loadWorkspaceFromFirestore(
   }
 
   // 5. Shared Classes (Admin loads all; Teacher loads ONLY assigned classes)
-  const emailLower = role === 'teacher' ? normalizeEmail(user.email) : undefined;
-  const loadedRecords = await readClassDocumentsFromCollection('classes', emailLower);
+  let teacherFilter: { usernameLower?: string; emailLower?: string } | undefined;
+  if (role === 'teacher') {
+    const syntheticUsername = extractUsernameFromAuthEmail(user.email);
+    teacherFilter = syntheticUsername
+      ? { usernameLower: syntheticUsername }
+      : { emailLower: normalizeEmail(user.email) };
+  }
+  const loadedRecords = await readClassDocumentsFromCollection('classes', teacherFilter);
 
-  const loadedMap = new Map<string, { ownerUid: string; bundle: ClassBundle; fromLegacy?: boolean }>();
+  const loadedMap = new Map<
+    string,
+    { ownerUid: string; bundle: ClassBundle; fromLegacy?: boolean }
+  >();
   for (const rec of loadedRecords) {
     loadedMap.set(rec.bundle.meta.id, rec);
   }
@@ -1119,24 +1638,24 @@ export async function syncWorkspaceToFirestore(
       }
     }
 
-    // Teacher Accounts & Email-Keyed Teacher Access
+    // Teacher Accounts & Username-Keyed Teacher Access
     const currentTeacherIds = new Set<string>();
-    const activeEmailsSet = new Set<string>();
+    const activeAccessKeysSet = new Set<string>();
     for (const acc of state.teacherAccounts) {
       const payload = buildTeacherAccountPayload(uid, acc);
       const accessPayload = buildTeacherAccessPayload(uid, acc);
       const teacherId = payload.id;
-      const emailLower = payload.emailLower;
+      const accessKey = payload.usernameLower;
       currentTeacherIds.add(teacherId);
-      if (emailLower) activeEmailsSet.add(emailLower);
+      if (accessKey) activeAccessKeysSet.add(accessKey);
 
-      const prevEmailForId = syncCache.teacherAccessById.get(teacherId);
-      if (prevEmailForId && prevEmailForId !== emailLower && !activeEmailsSet.has(prevEmailForId)) {
+      const prevKeyForId = syncCache.teacherAccessById.get(teacherId);
+      if (prevKeyForId && prevKeyForId !== accessKey && !activeAccessKeysSet.has(prevKeyForId)) {
         try {
-          await deleteDoc(doc(db, 'teacherAccess', prevEmailForId));
-          syncCache.teacherAccessSignatures.delete(prevEmailForId);
+          await deleteDoc(doc(db, 'teacherAccess', prevKeyForId));
+          syncCache.teacherAccessSignatures.delete(prevKeyForId);
         } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `teacherAccess/${prevEmailForId}`);
+          handleFirestoreError(err, OperationType.DELETE, `teacherAccess/${prevKeyForId}`);
         }
       }
 
@@ -1157,6 +1676,9 @@ export async function syncWorkspaceToFirestore(
           } else {
             await updateDoc(ref, {
               name: payload.name,
+              username: payload.username,
+              usernameLower: payload.usernameLower,
+              authUid: payload.authUid,
               email: payload.email,
               emailLower: payload.emailLower,
               nip: payload.nip,
@@ -1173,18 +1695,18 @@ export async function syncWorkspaceToFirestore(
         }
       }
 
-      if (emailLower) {
+      if (accessKey) {
         const aSig = JSON.stringify(accessPayload);
-        if (syncCache.teacherAccessSignatures.get(emailLower) !== aSig) {
+        if (syncCache.teacherAccessSignatures.get(accessKey) !== aSig) {
           try {
-            await setDoc(doc(db, 'teacherAccess', emailLower), {
+            await setDoc(doc(db, 'teacherAccess', accessKey), {
               ...accessPayload,
               syncedAt: serverTimestamp(),
             });
-            syncCache.teacherAccessById.set(teacherId, emailLower);
-            syncCache.teacherAccessSignatures.set(emailLower, aSig);
+            syncCache.teacherAccessById.set(teacherId, accessKey);
+            syncCache.teacherAccessSignatures.set(accessKey, aSig);
           } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, `teacherAccess/${emailLower}`);
+            handleFirestoreError(err, OperationType.WRITE, `teacherAccess/${accessKey}`);
           }
         }
       }
@@ -1192,13 +1714,13 @@ export async function syncWorkspaceToFirestore(
 
     for (const oldTeacherId of Array.from(syncCache.teacherIds)) {
       if (!currentTeacherIds.has(oldTeacherId)) {
-        const oldEmail = syncCache.teacherAccessById.get(oldTeacherId);
-        if (oldEmail && !activeEmailsSet.has(oldEmail)) {
+        const oldKey = syncCache.teacherAccessById.get(oldTeacherId);
+        if (oldKey && !activeAccessKeysSet.has(oldKey)) {
           try {
-            await deleteDoc(doc(db, 'teacherAccess', oldEmail));
-            syncCache.teacherAccessSignatures.delete(oldEmail);
+            await deleteDoc(doc(db, 'teacherAccess', oldKey));
+            syncCache.teacherAccessSignatures.delete(oldKey);
           } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `teacherAccess/${oldEmail}`);
+            handleFirestoreError(err, OperationType.DELETE, `teacherAccess/${oldKey}`);
           }
         }
         try {
@@ -1217,7 +1739,7 @@ export async function syncWorkspaceToFirestore(
   const { cleaned: rawCleanClasses } = stripSampleClasses(state.classes);
   const cleanClasses =
     role === 'admin'
-      ? syncAssignedEmailsAcrossClasses(rawCleanClasses, state.teacherAccounts)
+      ? syncAssignedTeachersAcrossClasses(rawCleanClasses, state.teacherAccounts)
       : rawCleanClasses;
 
   if (role === 'admin') {
@@ -1267,7 +1789,6 @@ export async function syncWorkspaceToFirestore(
 
   for (const cls of cleanClasses) {
     const classId = sanitizeDocId(cls.meta.id, 'kelas');
-    // Teachers can only update classes that already exist and belong to them
     if (role === 'teacher' && !syncCache.knownClassIds.has(classId)) {
       continue;
     }
@@ -1300,6 +1821,7 @@ export async function syncWorkspaceToFirestore(
             classIdentity: classMetaPayload.classIdentity,
             gradingConfig: classMetaPayload.gradingConfig,
             reminders: classMetaPayload.reminders,
+            assignedTeacherUsernames: classMetaPayload.assignedTeacherUsernames,
             assignedTeacherEmails: classMetaPayload.assignedTeacherEmails,
             updatedAt: classMetaPayload.updatedAt,
             syncedAt: serverTimestamp(),
@@ -1324,7 +1846,6 @@ export async function syncWorkspaceToFirestore(
       }
     }
 
-    // Batch subcollection writes + deletes for this class
     const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
     const pendingCacheUpdates: Array<() => void> = [];
 

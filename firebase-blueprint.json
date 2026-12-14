@@ -1,5 +1,39 @@
 {
   "entities": {
+    "AdminClaim": {
+      "title": "AdminClaim",
+      "description": "Singleton immutable ownership lock binding the first activated Admin UID to the workspace.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminUsernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+([._\\-][a-z0-9]+)*$"
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["adminUid", "adminUsernameLower", "adminEmail", "createdAt", "syncedAt"]
+    },
     "AdminEntry": {
       "title": "AdminEntry",
       "description": "Registry document identifying the authorized application administrator.",
@@ -64,7 +98,7 @@
     },
     "PrivateUserInfo": {
       "title": "PrivateUserInfo",
-      "description": "Isolated PII storage for authenticated user email.",
+      "description": "Isolated PII storage for authenticated user email or synthetic account address.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -88,7 +122,7 @@
     },
     "TeacherAccess": {
       "title": "TeacherAccess",
-      "description": "Email-keyed authorization gate determining active teacher login eligibility.",
+      "description": "Username-keyed (or legacy email-keyed) authorization gate verifying active teacher UID and class eligibility.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -97,10 +131,18 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+([._\\-][a-z0-9]+)*$"
+        },
+        "authUid": {
+          "type": "string",
+          "maxLength": 128
+        },
         "emailLower": {
           "type": "string",
-          "format": "email",
-          "minLength": 5,
           "maxLength": 254
         },
         "teacherId": {
@@ -120,11 +162,11 @@
           "format": "date-time"
         }
       },
-      "required": ["ownerUid", "emailLower", "teacherId", "active", "assignedClassIds", "syncedAt"]
+      "required": ["ownerUid", "teacherId", "active", "assignedClassIds", "syncedAt"]
     },
     "TeacherAccount": {
       "title": "TeacherAccount",
-      "description": "Managed teacher account profile and class assignments created by Admin.",
+      "description": "Managed teacher account profile (username-based auth, UID, NIP, class assignments) created by Admin. Never stores plaintext passwords.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -144,16 +186,27 @@
           "minLength": 1,
           "maxLength": 160
         },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+([._\\-][a-z0-9]+)*$"
+        },
+        "authUid": {
+          "type": "string",
+          "maxLength": 128
+        },
         "email": {
           "type": "string",
-          "format": "email",
-          "minLength": 5,
           "maxLength": 254
         },
         "emailLower": {
           "type": "string",
-          "format": "email",
-          "minLength": 5,
           "maxLength": 254
         },
         "nip": {
@@ -183,8 +236,8 @@
         "ownerUid",
         "id",
         "name",
-        "email",
-        "emailLower",
+        "username",
+        "usernameLower",
         "nip",
         "active",
         "assignedClassIds",
@@ -299,7 +352,7 @@
     },
     "ClassDocument": {
       "title": "ClassDocument",
-      "description": "Shared class/rombel metadata, school identity, grading weights, reminders, and assigned teacher emails.",
+      "description": "Shared class/rombel metadata, school identity, grading weights, reminders, and assigned teacher usernames/emails.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -333,6 +386,9 @@
           "type": "object"
         },
         "reminders": {
+          "type": "array"
+        },
+        "assignedTeacherUsernames": {
           "type": "array"
         },
         "assignedTeacherEmails": {
@@ -559,9 +615,9 @@
       "schema": { "$ref": "#/entities/AdminEntry" },
       "description": "Authorized admin registry keyed by Firebase UID."
     },
-    "/teacherAccess/{emailKey}": {
+    "/teacherAccess/{accessKey}": {
       "schema": { "$ref": "#/entities/TeacherAccess" },
-      "description": "Active teacher access registry keyed by normalized lowercase email."
+      "description": "Active teacher access registry keyed by normalized lowercase username (or legacy email)."
     },
     "/teacherAccounts/{teacherId}": {
       "schema": { "$ref": "#/entities/TeacherAccount" },
@@ -569,7 +625,7 @@
     },
     "/workspaceConfig/{docId}": {
       "schema": { "$ref": "#/entities/GlobalWorkspaceConfig" },
-      "description": "Global school identity and default template config stored at docId='global'."
+      "description": "Global school identity (docId='global') and single-claim Admin lock (docId='adminClaim')."
     },
     "/raporTemplates/{templateId}": {
       "schema": { "$ref": "#/entities/RaporTemplateRecord" },
@@ -597,7 +653,7 @@
     },
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PrivateUserInfo" },
-      "description": "Isolated PII subcollection (email stored only at docId='info')."
+      "description": "Isolated PII subcollection (email/account address stored only at docId='info')."
     },
     "/users/{userId}/workspace/{docId}": {
       "schema": { "$ref": "#/entities/WorkspaceState" },

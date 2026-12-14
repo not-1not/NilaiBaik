@@ -10,9 +10,12 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   HardDrive,
   ImagePlus,
+  KeyRound,
   Layers,
   Plus,
   RefreshCw,
@@ -20,11 +23,13 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Unlink,
   Upload,
   UserCheck,
   UserPlus,
   Users,
   UserX,
+  Wand2,
 } from 'lucide-react';
 import {
   Bar,
@@ -39,7 +44,10 @@ import {
   YAxis,
 } from 'recharts';
 import type { ThemeMode } from '../../hooks/useTheme';
-import { getWorkspaceAccessToken } from '../../services/firebase';
+import {
+  getWorkspaceAccessToken,
+  provisionTeacherAuthAccount,
+} from '../../services/firebase';
 import {
   backupJsonToGoogleDrive,
   createAllClassesGoogleSheet,
@@ -66,8 +74,12 @@ import {
 } from '../../utils/adminAnalytics';
 import {
   ADMIN_EMAIL,
-  isValidEmailAddress,
-  normalizeEmail,
+  DEFAULT_ADMIN_USERNAME,
+  deriveUsernameFromTeacherAccount,
+  isReservedAdminUsername,
+  isSyntheticAuthEmail,
+  isValidUsername,
+  normalizeUsername,
 } from '../../utils/workspaceMerge';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { GoogleSignInButton } from '../common/GoogleSignInButton';
@@ -79,6 +91,9 @@ interface AdminPortalViewProps {
   globalSchoolIdentity: SchoolIdentity;
   raporTemplates: RaporTemplateStore;
   user: User | null;
+  adminUsername?: string;
+  hasWorkspaceToken?: boolean;
+  workspaceEmail?: string | null;
   cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   theme: ThemeMode;
   onOpenClass: (classId: string, targetModule?: 'dashboard' | 'grades' | 'reports') => void;
@@ -90,6 +105,7 @@ interface AdminPortalViewProps {
   ) => void;
   onRestoreBackup: (payload: WorkspaceBackupPayload) => void;
   onRequestGoogleSignIn: () => Promise<string | null>;
+  onDisconnectGoogleWorkspace?: () => void;
   onManualCloudSync: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -208,7 +224,10 @@ export function AdminPortalView({
   teacherAccounts,
   globalSchoolIdentity,
   raporTemplates,
-  user,
+  user: _user,
+  adminUsername = DEFAULT_ADMIN_USERNAME,
+  hasWorkspaceToken = false,
+  workspaceEmail = null,
   cloudSyncStatus,
   theme,
   onOpenClass,
@@ -217,6 +236,7 @@ export function AdminPortalView({
   onSaveGlobalSchoolIdentity,
   onRestoreBackup,
   onRequestGoogleSignIn,
+  onDisconnectGoogleWorkspace,
   onManualCloudSync,
   onNotify,
 }: AdminPortalViewProps) {
@@ -245,10 +265,14 @@ export function AdminPortalView({
     [classes, filterClassId, filterSubjectName, filterStatus, gradeSearch]
   );
 
-  // Teacher Account Form State
+  // Teacher Account Form State (Username & Password)
   const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
   const [teacherName, setTeacherName] = useState('');
-  const [teacherEmail, setTeacherEmail] = useState('');
+  const [teacherUsername, setTeacherUsername] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [showTeacherPassword, setShowTeacherPassword] = useState(false);
+  const [reprovisionCredentials, setReprovisionCredentials] = useState(false);
+  const [isSavingTeacher, setIsSavingTeacher] = useState(false);
   const [teacherNip, setTeacherNip] = useState('');
   const [teacherActive, setTeacherActive] = useState(true);
   const [teacherClassIds, setTeacherClassIds] = useState<string[]>([]);
@@ -290,7 +314,10 @@ export function AdminPortalView({
   const resetTeacherForm = () => {
     setEditingTeacherId(null);
     setTeacherName('');
-    setTeacherEmail('');
+    setTeacherUsername('');
+    setTeacherPassword('');
+    setShowTeacherPassword(false);
+    setReprovisionCredentials(false);
     setTeacherNip('');
     setTeacherActive(true);
     setTeacherClassIds([]);
@@ -299,10 +326,23 @@ export function AdminPortalView({
   const handleEditTeacher = (acc: TeacherAccount) => {
     setEditingTeacherId(acc.id);
     setTeacherName(acc.name);
-    setTeacherEmail(acc.email);
+    setTeacherUsername(deriveUsernameFromTeacherAccount(acc));
+    setTeacherPassword('');
+    setShowTeacherPassword(false);
+    setReprovisionCredentials(false);
     setTeacherNip(acc.nip);
     setTeacherActive(acc.active);
     setTeacherClassIds(acc.assignedClassIds);
+  };
+
+  const handleGenerateRandomPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    let generated = '';
+    for (let i = 0; i < 8; i += 1) {
+      generated += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    setTeacherPassword(generated);
+    setShowTeacherPassword(true);
   };
 
   const handleToggleTeacherClass = (classId: string) => {
@@ -311,66 +351,130 @@ export function AdminPortalView({
     );
   };
 
-  const handleSubmitTeacher = (e: React.FormEvent) => {
+  const handleSubmitTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedName = teacherName.trim();
-    const cleanedEmail = normalizeEmail(teacherEmail);
+    const cleanedUsername = normalizeUsername(teacherUsername);
     const cleanedNip = teacherNip.trim();
 
     if (!cleanedName) {
       onNotify('error', 'Nama guru wajib diisi.');
       return;
     }
-    if (!isValidEmailAddress(cleanedEmail)) {
-      onNotify('error', 'Masukkan alamat email Google guru yang valid.');
-      return;
-    }
-    if (cleanedEmail === ADMIN_EMAIL) {
-      onNotify(
-        'error',
-        `Email ${ADMIN_EMAIL} sudah terdaftar sebagai Admin utama dan tidak perlu ditambahkan sebagai akun Guru.`
+
+    const needsAuthProvisioning = !editingTeacherId || reprovisionCredentials;
+
+    if (needsAuthProvisioning) {
+      if (!isValidUsername(cleanedUsername)) {
+        onNotify(
+          'error',
+          'Username guru minimal 3 karakter dan hanya boleh huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).'
+        );
+        return;
+      }
+      if (isReservedAdminUsername(cleanedUsername)) {
+        onNotify(
+          'error',
+          'Username "admin" dicadangkan khusus untuk Administrator sekolah.'
+        );
+        return;
+      }
+      if (teacherPassword.length < 6) {
+        onNotify('error', 'Kata sandi awal guru minimal 6 karakter.');
+        return;
+      }
+      const duplicate = teacherAccounts.find(
+        (a) =>
+          deriveUsernameFromTeacherAccount(a) === cleanedUsername &&
+          a.id !== editingTeacherId
       );
-      return;
-    }
-    const duplicate = teacherAccounts.find(
-      (a) => normalizeEmail(a.email) === cleanedEmail && a.id !== editingTeacherId
-    );
-    if (duplicate) {
-      onNotify('error', `Email "${cleanedEmail}" sudah digunakan oleh akun ${duplicate.name}.`);
-      return;
+      if (duplicate) {
+        onNotify(
+          'error',
+          `Username "@${cleanedUsername}" sudah digunakan oleh akun ${duplicate.name}.`
+        );
+        return;
+      }
     }
 
-    const now = new Date().toISOString();
-    if (editingTeacherId) {
-      const next = teacherAccounts.map((a) =>
-        a.id === editingTeacherId
-          ? {
-              ...a,
-              name: cleanedName,
-              email: cleanedEmail,
-              nip: cleanedNip,
-              active: teacherActive,
-              assignedClassIds: teacherClassIds,
-              updatedAt: now,
-            }
-          : a
+    setIsSavingTeacher(true);
+    try {
+      const now = new Date().toISOString();
+      if (editingTeacherId) {
+        const existingAcc = teacherAccounts.find((a) => a.id === editingTeacherId);
+        let nextAuthUid = existingAcc?.authUid;
+        let nextUsername = existingAcc
+          ? deriveUsernameFromTeacherAccount(existingAcc)
+          : cleanedUsername;
+        let nextEmail = existingAcc?.email;
+
+        if (reprovisionCredentials) {
+          const provisioned = await provisionTeacherAuthAccount({
+            username: cleanedUsername,
+            password: teacherPassword,
+            displayName: cleanedName,
+          });
+          nextAuthUid = provisioned.authUid;
+          nextUsername = provisioned.username;
+          nextEmail = provisioned.authEmail;
+        }
+
+        const next = teacherAccounts.map((a) =>
+          a.id === editingTeacherId
+            ? {
+                ...a,
+                name: cleanedName,
+                username: nextUsername,
+                ...(nextAuthUid ? { authUid: nextAuthUid } : {}),
+                ...(nextEmail ? { email: nextEmail } : {}),
+                nip: cleanedNip,
+                active: teacherActive,
+                assignedClassIds: teacherClassIds,
+                updatedAt: now,
+              }
+            : a
+        );
+        onSaveTeacherAccounts(next);
+        onNotify(
+          'success',
+          reprovisionCredentials
+            ? `Kredensial baru (@${nextUsername}) & hak kelas guru "${cleanedName}" disimpan.`
+            : `Akun guru "${cleanedName}" diperbarui dan hak kelas disinkronkan.`
+        );
+      } else {
+        const provisioned = await provisionTeacherAuthAccount({
+          username: cleanedUsername,
+          password: teacherPassword,
+          displayName: cleanedName,
+        });
+        const newAcc: TeacherAccount = {
+          id: `guru_${Date.now().toString(36)}`,
+          name: cleanedName,
+          username: provisioned.username,
+          authUid: provisioned.authUid,
+          email: provisioned.authEmail,
+          nip: cleanedNip,
+          active: teacherActive,
+          assignedClassIds: teacherClassIds,
+          updatedAt: now,
+        };
+        onSaveTeacherAccounts([...teacherAccounts, newAcc]);
+        onNotify(
+          'success',
+          `Akun guru "${cleanedName}" (@${provisioned.username}) berhasil dibuat (${teacherClassIds.length} rombel).`
+        );
+      }
+      resetTeacherForm();
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan kredensial login akun guru.'
       );
-      onSaveTeacherAccounts(next);
-      onNotify('success', `Akun guru "${cleanedName}" diperbarui dan hak kelas disinkronkan.`);
-    } else {
-      const newAcc: TeacherAccount = {
-        id: `guru_${Date.now().toString(36)}`,
-        name: cleanedName,
-        email: cleanedEmail,
-        nip: cleanedNip,
-        active: teacherActive,
-        assignedClassIds: teacherClassIds,
-        updatedAt: now,
-      };
-      onSaveTeacherAccounts([...teacherAccounts, newAcc]);
-      onNotify('success', `Akun guru "${cleanedName}" ditambahkan (${teacherClassIds.length} rombel).`);
+    } finally {
+      setIsSavingTeacher(false);
     }
-    resetTeacherForm();
   };
 
   const handleToggleTeacherStatus = (acc: TeacherAccount) => {
@@ -658,25 +762,51 @@ export function AdminPortalView({
   return (
     <div className="space-y-6">
       {/* Top Admin Banner + Action Strip */}
-      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-800/60 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-              Portal Administrator Sekolah
+              Portal Administrator Sekolah · @{adminUsername}
             </div>
             <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-0.5">
               {globalSchoolIdentity.schoolName || 'NILAIBAIK Admin Center'}
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Kelola seluruh database rombel, pantau grafik &amp; rekap nilai semua kelas, atur akun guru, dan kelola identitas sekolah.
+              Kelola seluruh database rombel, pantau grafik &amp; rekap nilai semua kelas, buat akun guru (username &amp; kata sandi), dan kelola cadangan Drive/Sheets.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {hasWorkspaceToken ? (
+            <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="max-w-[180px] truncate">
+                Google: {workspaceEmail || ADMIN_EMAIL}
+              </span>
+              {onDisconnectGoogleWorkspace && (
+                <button
+                  type="button"
+                  onClick={onDisconnectGoogleWorkspace}
+                  title="Putuskan koneksi Google Drive & Sheets"
+                  className="inline-flex items-center gap-1 pl-2 ml-1 border-l border-emerald-200 dark:border-emerald-800 text-red-700 dark:text-red-300 hover:underline whitespace-nowrap"
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                  Putuskan
+                </button>
+              )}
+            </div>
+          ) : (
+            <GoogleSignInButton
+              onClick={onRequestGoogleSignIn}
+              label="Hubung Google (Drive & Sheets)"
+              title="Hubungkan akun Google Admin terpisah untuk fitur backup Google Drive & Google Sheets"
+            />
+          )}
+
           <button
             type="button"
             onClick={onCreateNewClass}
@@ -1028,7 +1158,9 @@ export function AdminPortalView({
                               {cls.teacherName}
                             </div>
                             <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[240px]">
-                              {cls.assignedEmails.length > 0
+                              {cls.assignedUsernames.length > 0
+                                ? cls.assignedUsernames.map((u) => `@${u}`).join(', ')
+                                : cls.assignedEmails.length > 0
                                 ? cls.assignedEmails.join(', ')
                                 : 'Belum ditautkan ke akun guru'}
                             </div>
@@ -1305,21 +1437,106 @@ export function AdminPortalView({
 
             <div>
               <label
-                htmlFor="teacher-acc-email"
+                htmlFor="teacher-acc-username"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
               >
-                Email Google Guru (untuk Login)
+                Username Login Guru
               </label>
-              <input
-                id="teacher-acc-email"
-                type="email"
-                required
-                value={teacherEmail}
-                onChange={(e) => setTeacherEmail(e.target.value)}
-                placeholder="guru@gmail.com"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
+              <div className="relative">
+                <span
+                  aria-hidden="true"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400 select-none"
+                >
+                  @
+                </span>
+                <input
+                  id="teacher-acc-username"
+                  type="text"
+                  required={!editingTeacherId || reprovisionCredentials}
+                  disabled={Boolean(editingTeacherId && !reprovisionCredentials) || isSavingTeacher}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={teacherUsername}
+                  onChange={(e) => setTeacherUsername(e.target.value.toLowerCase())}
+                  placeholder="contoh: siti.aminah"
+                  className="w-full pl-7 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 dark:disabled:bg-slate-800/70 disabled:text-slate-500"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).
+              </p>
             </div>
+
+            {editingTeacherId && (
+              <label className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] p-3 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reprovisionCredentials}
+                  disabled={isSavingTeacher}
+                  onChange={(e) => setReprovisionCredentials(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700"
+                />
+                <span>
+                  <strong className="block text-slate-900 dark:text-slate-100">
+                    Buat ulang username &amp; kata sandi baru (Reset Akses)
+                  </strong>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Centang opsi ini jika guru lupa kata sandi. Gunakan username variasi baru (mis. <code className="font-mono">siti.aminah2</code>).
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {(!editingTeacherId || reprovisionCredentials) && (
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="teacher-acc-password"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    {editingTeacherId ? 'Kata Sandi Baru Guru' : 'Kata Sandi Awal Guru'}
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isSavingTeacher}
+                    onClick={handleGenerateRandomPassword}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:underline"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    Buat Acak
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    id="teacher-acc-password"
+                    type={showTeacherPassword ? 'text' : 'password'}
+                    required={!editingTeacherId || reprovisionCredentials}
+                    minLength={6}
+                    disabled={isSavingTeacher}
+                    value={teacherPassword}
+                    onChange={(e) => setTeacherPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full pl-3 pr-10 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowTeacherPassword((v) => !v)}
+                    aria-label={
+                      showTeacherPassword
+                        ? 'Sembunyikan kata sandi guru'
+                        : 'Tampilkan kata sandi guru'
+                    }
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    {showTeacherPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div>
               <label
@@ -1331,6 +1548,7 @@ export function AdminPortalView({
               <input
                 id="teacher-acc-nip"
                 type="text"
+                disabled={isSavingTeacher}
                 value={teacherNip}
                 onChange={(e) => setTeacherNip(e.target.value)}
                 placeholder="1985..."
@@ -1363,6 +1581,7 @@ export function AdminPortalView({
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={isSavingTeacher}
                             onChange={() => handleToggleTeacherClass(cls.meta.id)}
                             className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700"
                           />
@@ -1382,6 +1601,7 @@ export function AdminPortalView({
               <input
                 type="checkbox"
                 checked={teacherActive}
+                disabled={isSavingTeacher}
                 onChange={(e) => setTeacherActive(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700"
               />
@@ -1390,10 +1610,19 @@ export function AdminPortalView({
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap"
+              disabled={isSavingTeacher}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap"
             >
-              <Save className="w-4 h-4" />
-              {editingTeacherId ? 'Simpan Perubahan Akun' : 'Daftarkan Akun Guru'}
+              {isSavingTeacher ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              {isSavingTeacher
+                ? 'Menyimpan Kredensial...'
+                : editingTeacherId
+                ? 'Simpan Perubahan Akun'
+                : 'Daftarkan Akun Guru'}
             </button>
           </form>
 
@@ -1404,7 +1633,7 @@ export function AdminPortalView({
                 Daftar Akun Guru Terdaftar ({teacherAccounts.length})
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Saat login dengan Google, guru langsung diarahkan ke kelas yang ditugaskan pada daftar di bawah ini.
+                Guru masuk dengan username &amp; kata sandi langsung ke kelas yang ditugaskan di bawah ini. Guru dapat mengganti kata sandinya sendiri dari bilah atas / Pengaturan.
               </p>
             </div>
 
@@ -1418,6 +1647,9 @@ export function AdminPortalView({
                   const assignedNames = acc.assignedClassIds
                     .map((id) => classNameMap.get(id))
                     .filter((n): n is string => Boolean(n));
+                  const uname = deriveUsernameFromTeacherAccount(acc);
+                  const needsPasswordResetMigration =
+                    !acc.authUid && Boolean(acc.email) && !isSyntheticAuthEmail(acc.email);
                   return (
                     <div
                       key={acc.id}
@@ -1438,10 +1670,17 @@ export function AdminPortalView({
                             · {acc.active ? 'Aktif' : 'Nonaktif'}
                           </span>
                         </div>
-                        <div className="text-xs font-mono text-slate-600 dark:text-slate-300 truncate">
-                          {acc.email}
-                          {acc.nip ? ` · NIP ${acc.nip}` : ''}
+                        <div className="text-xs font-mono text-slate-600 dark:text-slate-300 truncate flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400 font-semibold">
+                            <KeyRound className="w-3 h-3 shrink-0" />@{uname}
+                          </span>
+                          {acc.nip && <span>· NIP {acc.nip}</span>}
                         </div>
+                        {needsPasswordResetMigration && (
+                          <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            Akun lama ({acc.email}) · Klik Edit &amp; centang &quot;Reset Akses&quot; untuk membuat kata sandi username.
+                          </div>
+                        )}
                         <div className="text-xs text-slate-500 dark:text-slate-400">
                           Kelas diampu:{' '}
                           <strong className="text-slate-800 dark:text-slate-200">
@@ -1727,7 +1966,7 @@ export function AdminPortalView({
           {/* Database Cloud, Google Sheets & JSON Backup */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
                     Database Cloud &amp; Arsip Lokal (.json)
@@ -1743,11 +1982,16 @@ export function AdminPortalView({
                     </strong>
                   </p>
                 </div>
-                {!user && (
+                {!hasWorkspaceToken ? (
                   <GoogleSignInButton
                     onClick={onRequestGoogleSignIn}
-                    label="Hubungkan Drive"
+                    label="Hubung Google (Drive & Sheets)"
                   />
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Drive Terhubung
+                  </span>
                 )}
               </div>
 
@@ -1779,13 +2023,28 @@ export function AdminPortalView({
             </section>
 
             <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Cadangan Google Drive (Google Sheets &amp; JSON)
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Simpan salinan seluruh {classes.length} kelas dalam format Google Sheets atau JSON ke Drive akun {user?.email || ADMIN_EMAIL}.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Cadangan Google Drive (Google Sheets &amp; JSON)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Simpan salinan seluruh {classes.length} kelas dalam format Google Sheets atau JSON ke Drive akun{' '}
+                    <strong className="font-mono text-slate-700 dark:text-slate-200">
+                      {workspaceEmail || ADMIN_EMAIL}
+                    </strong>.
+                  </p>
+                </div>
+                {hasWorkspaceToken && onDisconnectGoogleWorkspace && (
+                  <button
+                    type="button"
+                    onClick={onDisconnectGoogleWorkspace}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap"
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                    Putuskan Google
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2.5">
@@ -1912,7 +2171,11 @@ export function AdminPortalView({
       <ConfirmDialog
         open={Boolean(pendingDeleteTeacher)}
         title={`Hapus Akun Guru "${pendingDeleteTeacher?.name}"?`}
-        description={`Guru dengan email ${pendingDeleteTeacher?.email} tidak akan bisa login lagi ke NILAIBAIK sampai didaftarkan ulang oleh Admin.`}
+        description={`Guru dengan username @${
+          pendingDeleteTeacher
+            ? deriveUsernameFromTeacherAccount(pendingDeleteTeacher)
+            : ''
+        } tidak akan bisa login lagi ke NILAIBAIK sampai didaftarkan ulang oleh Admin.`}
         confirmLabel="Ya, Hapus Akun Guru"
         onConfirm={handleConfirmDeleteTeacher}
         onCancel={() => setPendingDeleteTeacher(null)}

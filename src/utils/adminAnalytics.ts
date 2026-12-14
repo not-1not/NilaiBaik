@@ -7,6 +7,7 @@ export interface AdminClassMetric {
   shortName: string;
   phase: Phase;
   teacherName: string;
+  assignedUsernames: string[];
   assignedEmails: string[];
   studentCount: number;
   subjectCount: number;
@@ -149,6 +150,7 @@ export function computeAdminDashboardSummary(
       shortName: abbreviateClassName(cls.meta.name),
       phase: cls.meta.phase,
       teacherName: cls.meta.classIdentity.teacherName || 'Belum diisi',
+      assignedUsernames: cls.meta.assignedTeacherUsernames ?? [],
       assignedEmails: cls.meta.assignedTeacherEmails ?? [],
       studentCount,
       subjectCount,

@@ -9,9 +9,12 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   HardDrive,
   ImagePlus,
+  KeyRound,
   Moon,
   Palette,
   RefreshCw,
@@ -19,6 +22,7 @@ import {
   Save,
   Sun,
   Trash2,
+  Unlink,
   Upload,
 } from 'lucide-react';
 import type { ThemeMode } from '../../hooks/useTheme';
@@ -62,6 +66,9 @@ interface SettingsViewProps {
   raporTemplates: RaporTemplateStore;
   user: User | null;
   userRole?: UserRole;
+  username?: string;
+  hasWorkspaceToken?: boolean;
+  workspaceEmail?: string | null;
   cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   theme: ThemeMode;
   onSetTheme: (theme: ThemeMode) => void;
@@ -72,6 +79,8 @@ interface SettingsViewProps {
   onRequestClearClass: () => void;
   onRequestDeleteClass: () => void;
   onRequestGoogleSignIn: () => Promise<string | null>;
+  onDisconnectGoogleWorkspace?: () => void;
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onManualCloudSync?: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -107,6 +116,9 @@ export function SettingsView({
   raporTemplates,
   user,
   userRole = 'teacher',
+  username,
+  hasWorkspaceToken = false,
+  workspaceEmail = null,
   cloudSyncStatus = 'idle',
   theme,
   onSetTheme,
@@ -117,12 +129,19 @@ export function SettingsView({
   onRequestClearClass,
   onRequestDeleteClass,
   onRequestGoogleSignIn,
+  onDisconnectGoogleWorkspace,
+  onChangePassword,
   onManualCloudSync,
   onNotify,
 }: SettingsViewProps) {
   const isAdmin = userRole === 'admin';
   const [form, setForm] = useState<ClassMetadata>(activeClass.meta);
   const lastSyncedFormKeyRef = useRef<string>('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswordFields, setShowPasswordFields] = useState(false);
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [pendingRestore, setPendingRestore] = useState<WorkspaceBackupPayload | null>(
@@ -201,6 +220,30 @@ export function SettingsView({
       updatedAt: new Date().toISOString(),
     });
     onNotify('success', 'Identitas kelas dan pengaturan bobot berhasil disimpan.');
+  };
+
+  const handleSubmitPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onChangePassword) return;
+    if (newPassword.length < 6) {
+      onNotify('error', 'Kata sandi baru minimal 6 karakter.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      onNotify('error', 'Konfirmasi kata sandi baru tidak cocok.');
+      return;
+    }
+    setIsSavingPassword(true);
+    try {
+      await onChangePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch {
+      // Toast handled by parent handler
+    } finally {
+      setIsSavingPassword(false);
+    }
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -764,7 +807,125 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* 1. Admin Google Account & Cloud Database Sync (Admin Only) */}
+      {/* 0b. Account Security & Change Password (Teacher & Admin) */}
+      {onChangePassword && (
+        <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Keamanan Akun &amp; Kata Sandi
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Perbarui kata sandi masuk Anda secara berkala. Akun aktif:{' '}
+                  <strong className="font-mono text-slate-800 dark:text-slate-200">
+                    @{username || (isAdmin ? 'admin' : 'guru')}
+                  </strong>{' '}
+                  ({isAdmin ? 'Administrator' : 'Guru'}).
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPasswordFields((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            >
+              {showPasswordFields ? (
+                <>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  Sembunyikan Sandi
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5" />
+                  Tampilkan Sandi
+                </>
+              )}
+            </button>
+          </div>
+
+          <form
+            onSubmit={handleSubmitPasswordChange}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+          >
+            <div>
+              <label
+                htmlFor="settings-current-pw"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Kata Sandi Saat Ini
+              </label>
+              <input
+                id="settings-current-pw"
+                type={showPasswordFields ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                disabled={isSavingPassword}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Sandi sekarang"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="settings-new-pw"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Kata Sandi Baru (Min. 6)
+              </label>
+              <input
+                id="settings-new-pw"
+                type={showPasswordFields ? 'text' : 'password'}
+                required
+                minLength={6}
+                autoComplete="new-password"
+                disabled={isSavingPassword}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Sandi baru"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="settings-confirm-pw"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Ulangi Kata Sandi Baru
+              </label>
+              <input
+                id="settings-confirm-pw"
+                type={showPasswordFields ? 'text' : 'password'}
+                required
+                minLength={6}
+                autoComplete="new-password"
+                disabled={isSavingPassword}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Konfirmasi sandi"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSavingPassword}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Save className="w-4 h-4" />
+              {isSavingPassword ? 'Menyimpan...' : 'Perbarui Kata Sandi'}
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* 1. Admin Google Drive Connection & Cloud Database Sync (Admin Only) */}
       {isAdmin && (
       <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -774,49 +935,58 @@ export function SettingsView({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Akun Google Admin &amp; Database Cloud
+                Database Cloud &amp; Koneksi Google Drive (Admin)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-2xl leading-relaxed">
-                {user
-                  ? `Admin aktif: ${user.email || user.displayName}. Seluruh data kelas (${allClasses.length} rombel) & template rapor tersimpan otomatis di Database Cloud dan IndexedDB lokal, serta siap dicadangkan ke Google Sheets & Google Drive.`
-                  : `Login Google dibatasi khusus untuk akun Admin (${ADMIN_EMAIL}). Masuk sebagai Admin untuk menyinkronkan seluruh kelas ke Database Cloud serta menyimpan cadangan Google Sheets di Google Drive.`}
+                Admin aktif: <strong className="font-mono">@{username || 'admin'}</strong>. Seluruh data kelas ({allClasses.length} rombel) &amp; template rapor tersimpan otomatis di Database Cloud Firestore dan IndexedDB lokal. Hubungkan akun Google secara terpisah untuk fitur cadangan Google Drive &amp; Google Sheets.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {user ? (
+            {hasWorkspaceToken ? (
               <>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  Admin Terhubung
+                  Drive Terhubung ({workspaceEmail || ADMIN_EMAIL})
                 </span>
-                {onManualCloudSync && (
+                {onDisconnectGoogleWorkspace && (
                   <button
                     type="button"
-                    disabled={cloudSyncStatus === 'syncing'}
-                    onClick={() => {
-                      void onManualCloudSync();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                    onClick={onDisconnectGoogleWorkspace}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap shrink-0"
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${
-                        cloudSyncStatus === 'syncing' ? 'animate-spin' : ''
-                      }`}
-                    />
-                    {cloudSyncStatus === 'syncing'
-                      ? 'Menyinkronkan...'
-                      : 'Sinkronkan Cloud'}
+                    <Unlink className="w-3.5 h-3.5" />
+                    Putuskan Google
                   </button>
                 )}
               </>
             ) : (
               <GoogleSignInButton
                 onClick={onRequestGoogleSignIn}
-                label="Masuk Admin (Google)"
-                title={`Login Google khusus Admin: ${ADMIN_EMAIL}`}
+                label="Hubung Google (Drive & Sheets)"
+                title={`Hubungkan Google Drive & Sheets Admin (${ADMIN_EMAIL})`}
               />
+            )}
+
+            {user && onManualCloudSync && (
+              <button
+                type="button"
+                disabled={cloudSyncStatus === 'syncing'}
+                onClick={() => {
+                  void onManualCloudSync();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    cloudSyncStatus === 'syncing' ? 'animate-spin' : ''
+                  }`}
+                />
+                {cloudSyncStatus === 'syncing'
+                  ? 'Menyinkronkan...'
+                  : 'Sinkronkan Cloud'}
+              </button>
             )}
           </div>
         </div>
@@ -838,10 +1008,12 @@ export function SettingsView({
           </div>
           <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
             <div className="text-slate-500 dark:text-slate-400 font-medium">
-              Akses Admin Google (Drive &amp; Sheets)
+              Status Koneksi Google Drive &amp; Sheets
             </div>
             <div className="font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
-              {user ? user.email || user.displayName : `Khusus Admin: ${ADMIN_EMAIL}`}
+              {hasWorkspaceToken
+                ? workspaceEmail || ADMIN_EMAIL
+                : `Belum terhubung (klik Hubung Google saat ingin backup Drive/Sheets)`}
             </div>
           </div>
         </div>
@@ -862,7 +1034,7 @@ export function SettingsView({
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed max-w-2xl">
                 Simpan seluruh database aplikasi (<strong className="text-slate-900 dark:text-slate-100">{allClasses.length} rombel</strong> + template rapor) dalam format{' '}
-                <strong className="text-slate-900 dark:text-slate-100">Google Sheets</strong> di Google Drive Admin ({user?.email || ADMIN_EMAIL}), atau buat file CRUD khusus{' '}
+                <strong className="text-slate-900 dark:text-slate-100">Google Sheets</strong> di Google Drive Admin ({workspaceEmail || ADMIN_EMAIL}), atau buat file CRUD khusus{' '}
                 <strong className="text-slate-900 dark:text-slate-100">{activeClass.meta.name}</strong> ({3 + activeClass.subjects.length} tab) untuk diedit langsung dua arah.
               </p>
             </div>
@@ -1760,7 +1932,7 @@ export function SettingsView({
         busy={isSheetBusy}
         title="Buat Backup Database di Google Sheets?"
         description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive akun ${
-          user?.email || 'Google terdaftar Anda'
+          workspaceEmail || ADMIN_EMAIL
         } untuk kelas ${activeClass.meta.name} berisi ${
           3 + activeClass.subjects.length
         } sheet: Identitas Sekolah, Identitas Siswa (${
@@ -1813,7 +1985,7 @@ export function SettingsView({
         busy={isSheetBusy}
         title="Simpan Database Lengkap ke Google Sheets?"
         description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive Admin (${
-          user?.email || ADMIN_EMAIL
+          workspaceEmail || ADMIN_EMAIL
         }) berisi seluruh ${allClasses.length} rombel/kelas beserta siswa, mapel, nilai, dan template rapor.`}
         confirmLabel="Ya, Simpan ke Google Sheets"
         onConfirm={handleConfirmCreateAllClassesGoogleSheet}

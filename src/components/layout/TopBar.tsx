@@ -1,6 +1,17 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { CalendarDays, LogOut, Menu, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  CalendarDays,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LogOut,
+  Menu,
+  Moon,
+  ShieldCheck,
+  Sun,
+  X,
+} from 'lucide-react';
 import type { ClassroomTimersController } from '../../hooks/useClassroomTimers';
 import type { ThemeMode } from '../../hooks/useTheme';
 import type {
@@ -19,6 +30,8 @@ interface TopBarProps {
   totalClassCount?: number;
   user: User | null;
   userRole: UserRole;
+  username?: string;
+  workspaceEmail?: string | null;
   teacherAccount?: TeacherAccount | null;
   syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   timers: ClassroomTimersController;
@@ -27,6 +40,7 @@ interface TopBarProps {
   onOpenMobileMenu: () => void;
   onNavigate: (module: AppModuleId) => void;
   onUpdateReminders: (reminders: AcademicReminder[]) => void;
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
   onSignOut: () => void;
 }
@@ -37,6 +51,8 @@ export function TopBar({
   totalClassCount = 0,
   user,
   userRole,
+  username,
+  workspaceEmail,
   teacherAccount,
   syncStatus = 'idle',
   timers,
@@ -45,11 +61,20 @@ export function TopBar({
   onOpenMobileMenu,
   onNavigate,
   onUpdateReminders,
+  onChangePassword,
   onNotify,
   onSignOut,
 }: TopBarProps) {
   const [now, setNow] = useState(() => new Date());
   const [calendarOpen, setCalendarOpen] = useState(false);
+
+  // Change password modal state (available to both Teacher & Admin)
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -78,9 +103,35 @@ export function TopBar({
   }).format(now);
 
   const isAdmin = userRole === 'admin';
+  const resolvedUsername = username || teacherAccount?.username || '';
   const accountLabel = isAdmin
-    ? user?.email || user?.displayName || 'Admin'
-    : teacherAccount?.name || user?.displayName || user?.email || 'Guru';
+    ? workspaceEmail || (resolvedUsername ? `@${resolvedUsername}` : 'Admin')
+    : teacherAccount?.name || (resolvedUsername ? `@${resolvedUsername}` : user?.displayName || 'Guru');
+
+  const handleSubmitPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onChangePassword) return;
+    if (newPassword.length < 6) {
+      onNotify('error', 'Kata sandi baru minimal 6 karakter.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      onNotify('error', 'Konfirmasi kata sandi baru tidak cocok.');
+      return;
+    }
+    setIsSavingPassword(true);
+    try {
+      await onChangePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordModalOpen(false);
+    } catch {
+      // Error toast handled by parent handler
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
 
   return (
     <>
@@ -212,7 +263,7 @@ export function TopBar({
                 <span className="text-slate-300 dark:text-slate-600">·</span>
                 <span
                   className="font-semibold max-w-[165px] truncate"
-                  title={`${accountLabel} (${
+                  title={`${accountLabel}${resolvedUsername ? ` (@${resolvedUsername})` : ''} (${
                     syncStatus === 'syncing'
                       ? 'Menyinkronkan...'
                       : syncStatus === 'error'
@@ -223,6 +274,19 @@ export function TopBar({
                   {accountLabel}
                 </span>
               </div>
+
+              {onChangePassword && (
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(true)}
+                  aria-label="Ubah kata sandi"
+                  title="Ubah Kata Sandi Akun"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden 2xl:inline">Sandimu</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -249,6 +313,144 @@ export function TopBar({
           onUpdateReminders={onUpdateReminders}
           onNotify={onNotify}
         />
+      )}
+
+      {passwordModalOpen && onChangePassword && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="topbar-password-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSavingPassword) {
+              setPasswordModalOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-md bg-white dark:bg-[#111A2E] text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+                <h2
+                  id="topbar-password-modal-title"
+                  className="text-base font-bold text-slate-900 dark:text-slate-100"
+                >
+                  Ubah Kata Sandi Akun
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingPassword}
+                onClick={() => setPasswordModalOpen(false)}
+                aria-label="Tutup dialog"
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitPassword} className="p-6 space-y-4">
+              <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 text-xs">
+                <span className="text-slate-500 dark:text-slate-400">Akun aktif: </span>
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  @{resolvedUsername || (isAdmin ? 'admin' : 'guru')}
+                </strong>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="topbar-current-pw"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Kata Sandi Saat Ini
+                </label>
+                <input
+                  id="topbar-current-pw"
+                  type={showPasswords ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="topbar-new-pw"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Kata Sandi Baru (Minimal 6 karakter)
+                </label>
+                <input
+                  id="topbar-new-pw"
+                  type={showPasswords ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="topbar-confirm-pw"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Konfirmasi Kata Sandi Baru
+                </label>
+                <input
+                  id="topbar-confirm-pw"
+                  type={showPasswords ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPasswords((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              >
+                {showPasswords ? (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5" />
+                    Sembunyikan kata sandi
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3.5 h-3.5" />
+                    Tampilkan kata sandi
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={isSavingPassword}
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingPassword}
+                  className="px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isSavingPassword ? 'Menyimpan...' : 'Simpan Kata Sandi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </>
   );
