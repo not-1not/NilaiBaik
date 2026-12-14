@@ -105,7 +105,19 @@ export function KisiKisiView({ activeClass, onNotify }: KisiKisiViewProps) {
           fast: false,
         }),
       });
-      const data = (await res.json()) as { text?: string; error?: string };
+      const rawText = await res.text();
+      let data: { text?: string; error?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as { text?: string; error?: string };
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Respons server AI tidak valid.'
+              : `Server mengembalikan status ${res.status}. Silakan coba lagi.`
+          );
+        }
+      }
       if (!res.ok || !data.text) {
         throw new Error(data.error || 'Gagal menyusun draf soal dengan AI.');
       }

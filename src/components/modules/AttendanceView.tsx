@@ -206,7 +206,19 @@ export function AttendanceView({
           fast: true,
         }),
       });
-      const data = (await res.json()) as { text?: string; error?: string };
+      const rawText = await res.text();
+      let data: { text?: string; error?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as { text?: string; error?: string };
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Respons server AI tidak valid.'
+              : `Server mengembalikan status ${res.status}. Silakan coba lagi.`
+          );
+        }
+      }
       if (!res.ok || !data.text) {
         throw new Error(data.error || 'Gagal memoles catatan wali kelas.');
       }
@@ -263,10 +275,25 @@ export function AttendanceView({
           items,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         items?: { studentId: string; text: string }[];
         error?: string;
-      };
+      } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as {
+            items?: { studentId: string; text: string }[];
+            error?: string;
+          };
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Respons server AI tidak valid.'
+              : `Server mengembalikan status ${res.status}. Silakan coba lagi.`
+          );
+        }
+      }
       if (!res.ok || !Array.isArray(data.items) || data.items.length === 0) {
         throw new Error(data.error || 'Gagal menyusun catatan AI batch.');
       }

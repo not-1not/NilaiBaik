@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSeedClassBundle } from '../data/seedData';
+import { createTestClassFixture as createSeedClassBundle } from './testFixtures';
 import {
   BUILTIN_RAPOR_TEMPLATES,
   PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI,

@@ -2,6 +2,8 @@ import type {
   AssistantChatMessage,
   ClassBundle,
   RaporTemplateStore,
+  SchoolIdentity,
+  TeacherAccount,
 } from '../types/nilai';
 
 const DB_NAME = 'nilaikita_db';
@@ -17,6 +19,8 @@ export interface PersistedWorkspaceState {
   activeClassId: string;
   classes: ClassBundle[];
   initialized: boolean;
+  teacherAccounts?: TeacherAccount[];
+  globalSchoolIdentity?: SchoolIdentity;
 }
 
 function openDatabase(): Promise<IDBDatabase> {

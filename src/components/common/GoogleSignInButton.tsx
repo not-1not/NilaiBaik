@@ -2,18 +2,21 @@ interface GoogleSignInButtonProps {
   onClick: () => void;
   disabled?: boolean;
   label?: string;
+  title?: string;
 }
 
 export function GoogleSignInButton({
   onClick,
   disabled = false,
   label = 'Sign in with Google',
+  title,
 }: GoogleSignInButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className="gsi-material-button"
     >
       <div className="gsi-material-button-state" />

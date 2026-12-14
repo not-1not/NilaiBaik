@@ -57,6 +57,7 @@ import { ExcelImportModal } from './ExcelImportModal';
 interface GradesViewProps {
   activeClass: ClassBundle;
   userEmail?: string | null;
+  canUseGoogleWorkspace?: boolean;
   onUpdateScoreSheet: (subjectId: string, sheet: SubjectScoreSheet) => void;
   onApplyClassBundle: (bundle: ClassBundle) => void;
   onRequestGoogleSignIn: () => Promise<string | null>;
@@ -66,6 +67,7 @@ interface GradesViewProps {
 export function GradesView({
   activeClass,
   userEmail,
+  canUseGoogleWorkspace = false,
   onUpdateScoreSheet,
   onApplyClassBundle,
   onRequestGoogleSignIn,
@@ -102,12 +104,13 @@ export function GradesView({
   useEffect(() => {
     if (!activeClass.subjects.some((s) => s.id === selectedSubjectId)) {
       setSelectedSubjectId(activeClass.subjects[0]?.id ?? '');
+      setEditingCell(null);
     }
-    setEditingCell(null);
-  }, [activeClass.meta.id, activeClass.subjects, selectedSubjectId]);
+  }, [activeClass.subjects, selectedSubjectId]);
 
   useEffect(() => {
     setCreatedSheet(null);
+    setEditingCell(null);
   }, [activeClass.meta.id]);
 
   const subject =
@@ -1071,15 +1074,17 @@ export function GradesView({
             <FileUp className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
             Impor Excel
           </button>
-          <button
-            type="button"
-            disabled={isSheetBusy}
-            onClick={() => setShowSheetBackupConfirm(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            Backup Google Sheets
-          </button>
+          {canUseGoogleWorkspace && (
+            <button
+              type="button"
+              disabled={isSheetBusy}
+              onClick={() => setShowSheetBackupConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Backup Google Sheets
+            </button>
+          )}
         </div>
       </div>
 
@@ -1206,7 +1211,7 @@ export function GradesView({
         </div>
       )}
 
-      {createdSheet && (
+      {canUseGoogleWorkspace && createdSheet && (
         <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-emerald-950 dark:text-emerald-200">
           <span>
             Google Sheets aktif: <strong>{createdSheet.title}</strong> (input/edit nilai di Sheets lalu tarik kembali ke sini).

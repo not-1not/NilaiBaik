@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import {
   Bot,
   Check,
@@ -9,11 +8,6 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import {
-  authFetch,
-  clearAssistantHistoryFromSQL,
-  fetchAssistantHistoryFromSQL,
-} from '../../services/firebase';
 import {
   loadAssistantChatStore,
   saveAssistantChatStore,
@@ -27,8 +21,6 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 
 interface AssistantViewProps {
   activeClass: ClassBundle;
-  user: User | null;
-  sqlConfigured?: boolean;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -41,8 +33,6 @@ const STARTER_PROMPTS = [
 
 export function AssistantView({
   activeClass,
-  user,
-  sqlConfigured = false,
   onNotify,
 }: AssistantViewProps) {
   const [toolTab, setToolTab] = useState<'chat' | 'messages'>('chat');
@@ -102,28 +92,6 @@ export function AssistantView({
     void saveAssistantChatStore(chatByClass);
   }, [chatsLoaded, chatByClass]);
 
-  // Load persisted Cloud SQL chat history when signed in and SQL is configured
-  useEffect(() => {
-    if (!user || !sqlConfigured) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const history = await fetchAssistantHistoryFromSQL(classId);
-        if (!cancelled && history.length > 0) {
-          setChatByClass((prev) => ({
-            ...prev,
-            [classId]: history,
-          }));
-        }
-      } catch {
-        // Silently keep local messages if offline
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user, sqlConfigured, classId]);
-
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages.length, isSendingChat]);
@@ -165,16 +133,11 @@ export function AssistantView({
         classContext: includeClassContext ? classContextString : '',
       };
 
-      const res = user
-        ? await authFetch('/api/gemini/chat', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          })
-        : await fetch('/api/gemini/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
+      const res = await fetch('/api/gemini/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
       const rawText = await res.text();
       let data: { reply?: string; model?: string; error?: string } = {};
@@ -227,18 +190,10 @@ export function AssistantView({
     }
   };
 
-  const handleConfirmClearChat = async () => {
-    try {
-      if (user && sqlConfigured) {
-        await clearAssistantHistoryFromSQL(classId);
-      }
-      setChatByClass((prev) => ({ ...prev, [classId]: [] }));
-      onNotify('info', 'Riwayat percakapan asisten telah dibersihkan.');
-    } catch {
-      onNotify('error', 'Gagal menghapus riwayat percakapan di database.');
-    } finally {
-      setShowClearChatConfirm(false);
-    }
+  const handleConfirmClearChat = () => {
+    setChatByClass((prev) => ({ ...prev, [classId]: [] }));
+    onNotify('info', 'Riwayat percakapan asisten telah dibersihkan.');
+    setShowClearChatConfirm(false);
   };
 
   const selectedStudent =

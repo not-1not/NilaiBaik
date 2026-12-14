@@ -1,13 +1,19 @@
+import { createEmptyClassBundle } from '../data/seedData';
 import type {
+  AttendanceMonth,
   ClassBundle,
   NhColumnConfig,
   Phase,
+  RaporEkskulItem,
+  RaporTemplateConfig,
+  RaporTemplateStore,
   RoundingMode,
   Semester,
   Student,
   StudentScoreEntry,
   Subject,
   SubjectScoreSheet,
+  WorkspaceBackupPayload,
 } from '../types/nilai';
 import {
   computeClassRanks,
@@ -20,7 +26,14 @@ import {
   getStudentTotalAttendance,
   parseScoreInput,
 } from './calculations';
+import {
+  BUILTIN_RAPOR_TEMPLATES,
+  normalizeRaporTemplate,
+  PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI,
+} from './raporTemplates';
 
+export const SHEET_TITLE_DB_SUMMARY = 'Ringkasan Database';
+export const SHEET_TITLE_TEMPLATES = 'Template Rapor';
 export const SHEET_TITLE_SCHOOL = 'Identitas Sekolah';
 export const SHEET_TITLE_STUDENTS = 'Identitas Siswa';
 export const SHEET_TITLE_LEGER = 'Leger & Peringkat';
@@ -125,9 +138,20 @@ export function prepareFullDatabaseSheetData(
       'Total Sakit',
       'Total Izin',
       'Total Alpa',
+      'Ekstrakurikuler',
+      'Prestasi',
+      'Rincian Absensi Bulanan',
     ],
     ...students.map((stu, idx) => {
       const att = getStudentTotalAttendance(stu);
+      const ekskulStr = (stu.ekskulRecords ?? [])
+        .map((e) => `${e.name}${e.description ? `: ${e.description}` : ''}`)
+        .join(' | ');
+      const achStr = (stu.achievements ?? []).join('; ');
+      const attMapEntries = Object.entries(stu.attendanceByMonth ?? {})
+        .filter(([, m]) => (m.sakit || 0) + (m.izin || 0) + (m.alpa || 0) > 0)
+        .map(([month, m]) => `${month}:${m.sakit || 0}/${m.izin || 0}/${m.alpa || 0}`)
+        .join('; ');
       return [
         stu.id,
         idx + 1,
@@ -142,6 +166,9 @@ export function prepareFullDatabaseSheetData(
         att.sakit,
         att.izin,
         att.alpa,
+        ekskulStr,
+        achStr,
+        attMapEntries,
       ];
     }),
   ];
@@ -538,6 +565,48 @@ export function parseGoogleSheetsToClassBundle(
       const colPos = headers.indexOf('sikap positif');
       const colImp = headers.indexOf('area peningkatan');
       const colNote = headers.indexOf('catatan wali kelas');
+      const colEkskul = headers.indexOf('ekstrakurikuler');
+      const colAch = headers.indexOf('prestasi');
+      const colAttDetail = headers.indexOf('rincian absensi bulanan');
+
+      const parseEkskulCell = (raw: string): RaporEkskulItem[] => {
+        if (!raw.trim()) return [];
+        return raw
+          .split('|')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => {
+            const colonIdx = part.indexOf(':');
+            if (colonIdx > 0) {
+              return {
+                name: part.slice(0, colonIdx).trim(),
+                description: part.slice(colonIdx + 1).trim(),
+              };
+            }
+            return { name: part, description: '' };
+          });
+      };
+
+      const parseAttendanceDetailCell = (
+        raw: string
+      ): Record<string, AttendanceMonth> => {
+        const out: Record<string, AttendanceMonth> = {};
+        if (!raw.trim()) return out;
+        for (const chunk of raw.split(';')) {
+          const trimmed = chunk.trim();
+          const colonIdx = trimmed.indexOf(':');
+          if (colonIdx <= 0) continue;
+          const month = trimmed.slice(0, colonIdx).trim();
+          const parts = trimmed
+            .slice(colonIdx + 1)
+            .split('/')
+            .map((n) => Math.max(0, parseInt(n.trim(), 10) || 0));
+          if (month && parts.length === 3) {
+            out[month] = { sakit: parts[0], izin: parts[1], alpa: parts[2] };
+          }
+        }
+        return out;
+      };
 
       const existingById = new Map(currentBundle.students.map((s) => [s.id, s]));
       const existingByNis = new Map(
@@ -566,6 +635,14 @@ export function parseGoogleSheetsToClassBundle(
         const improvementTags =
           colImp >= 0 ? splitTags(cellStr(row, colImp)) : undefined;
         const homeroomNote = colNote >= 0 ? cellStr(row, colNote) : undefined;
+        const ekskulRecords =
+          colEkskul >= 0 ? parseEkskulCell(cellStr(row, colEkskul)) : undefined;
+        const achievements =
+          colAch >= 0 ? splitTags(cellStr(row, colAch)) : undefined;
+        const attendanceByMonth =
+          colAttDetail >= 0
+            ? parseAttendanceDetailCell(cellStr(row, colAttDetail))
+            : undefined;
 
         const existing =
           (rawId ? existingById.get(rawId) : undefined) ??
@@ -584,7 +661,35 @@ export function parseGoogleSheetsToClassBundle(
             positiveTags: positiveTags ?? existing.positiveTags,
             improvementTags: improvementTags ?? existing.improvementTags,
             homeroomNote: homeroomNote ?? existing.homeroomNote,
+            ...(ekskulRecords !== undefined
+              ? { ekskulRecords }
+              : existing.ekskulRecords
+              ? { ekskulRecords: existing.ekskulRecords }
+              : {}),
+            ...(achievements !== undefined
+              ? { achievements }
+              : existing.achievements
+              ? { achievements: existing.achievements }
+              : {}),
+            attendanceByMonth:
+              attendanceByMonth !== undefined
+                ? attendanceByMonth
+                : existing.attendanceByMonth,
           };
+          const canonicalAttendance = (
+            att: Record<string, { sakit: number; izin: number; alpa: number }> | undefined
+          ) =>
+            Object.entries(att ?? {})
+              .filter(([, m]) => (m.sakit || 0) + (m.izin || 0) + (m.alpa || 0) > 0)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([month, m]) => `${month}:${m.sakit || 0}/${m.izin || 0}/${m.alpa || 0}`)
+              .join(';');
+          const canonicalEkskul = (
+            items: { name: string; description: string }[] | undefined
+          ) =>
+            (items ?? [])
+              .map((e) => `${e.name.trim()}:${(e.description ?? '').trim()}`)
+              .join('|');
           const changed =
             updated.nis !== existing.nis ||
             updated.nisn !== existing.nisn ||
@@ -596,7 +701,13 @@ export function parseGoogleSheetsToClassBundle(
             (updated.positiveTags ?? []).join(',') !==
               (existing.positiveTags ?? []).join(',') ||
             (updated.improvementTags ?? []).join(',') !==
-              (existing.improvementTags ?? []).join(',');
+              (existing.improvementTags ?? []).join(',') ||
+            canonicalEkskul(updated.ekskulRecords) !==
+              canonicalEkskul(existing.ekskulRecords) ||
+            (updated.achievements ?? []).join(',') !==
+              (existing.achievements ?? []).join(',') ||
+            canonicalAttendance(updated.attendanceByMonth) !==
+              canonicalAttendance(existing.attendanceByMonth);
           if (changed) studentsUpdated++;
           parsedStudents.push(updated);
         } else {
@@ -612,11 +723,13 @@ export function parseGoogleSheetsToClassBundle(
             nisn,
             name,
             gender,
-            attendanceByMonth: {},
+            attendanceByMonth: attendanceByMonth ?? {},
             p5Dimensions: p5Dimensions ?? [],
             positiveTags: positiveTags ?? [],
             improvementTags: improvementTags ?? [],
             homeroomNote: homeroomNote ?? '',
+            ...(ekskulRecords && ekskulRecords.length > 0 ? { ekskulRecords } : {}),
+            ...(achievements && achievements.length > 0 ? { achievements } : {}),
           });
         }
       }
@@ -680,7 +793,9 @@ export function parseGoogleSheetsToClassBundle(
     if (
       titleLower === SHEET_TITLE_SCHOOL.toLowerCase() ||
       titleLower === SHEET_TITLE_STUDENTS.toLowerCase() ||
-      titleLower === SHEET_TITLE_LEGER.toLowerCase()
+      titleLower === SHEET_TITLE_LEGER.toLowerCase() ||
+      titleLower === SHEET_TITLE_DB_SUMMARY.toLowerCase() ||
+      titleLower === SHEET_TITLE_TEMPLATES.toLowerCase()
     ) {
       continue;
     }
@@ -755,12 +870,30 @@ export function parseGoogleSheetsToClassBundle(
       const newSubjId =
         subjIdFromSheet ||
         `subj_gs_${Date.now().toString(36)}_${nextSubjects.length + 1}`;
+      const derivedCols = padNhColumns([]).map((col, i) => {
+        const colIdx = nhColIndices[i];
+        if (colIdx < 0) return col;
+        const rawHdr = headers[colIdx] || '';
+        const activeMatch = rawHdr.match(/^NH\s*\d+\s*\((.+)\)$/i);
+        if (activeMatch) {
+          return {
+            ...col,
+            label: activeMatch[1].trim() || col.label,
+            enabled: true,
+          };
+        }
+        const disabledMatch = rawHdr.match(/^NH\s*\d+\s*\[Nonaktif\]$/i);
+        if (disabledMatch) {
+          return { ...col, enabled: false };
+        }
+        return { ...col, enabled: true };
+      });
       subject = {
         id: newSubjId,
         orderIndex: nextSubjects.length,
         name: subjNameFromSheet || `Mapel ${nextSubjects.length + 1}`,
         kktp: kktpFromSheet ?? 75,
-        nhColumns: padNhColumns([]),
+        nhColumns: derivedCols,
       };
       nextSubjects.push(subject);
       subjectById.set(subject.id, subject);
@@ -918,3 +1051,325 @@ export function formatSheetSyncSummary(diff: SheetSyncDiffSummary): string {
   }
   return parts.join(', ');
 }
+
+// --- Full Multi-Class Database Google Sheets Backup & Restore ---
+
+export function prepareAllClassesDatabaseSheetData(
+  classes: ClassBundle[],
+  activeClassId: string,
+  raporTemplates?: RaporTemplateStore,
+  exportedAt = new Date().toISOString()
+): PreparedFullDatabaseSheet {
+  const dateLabel = exportedAt.slice(0, 10);
+  const spreadsheetTitle = `NILAIBAIK - Database Lengkap (${classes.length} Kelas · ${dateLabel})`;
+
+  const usedTitles = new Set<string>([
+    SHEET_TITLE_DB_SUMMARY.toLowerCase(),
+    SHEET_TITLE_TEMPLATES.toLowerCase(),
+  ]);
+
+  const summaryRows: (string | number)[][] = [
+    ['DATABASE LENGKAP APLIKASI NILAIBAIK (SEMUA KELAS & RAPOR)'],
+    [
+      'Versi',
+      2,
+      'Diekspor Pada',
+      exportedAt,
+      'Kelas Aktif ID',
+      activeClassId,
+      'Total Kelas',
+      classes.length,
+    ],
+    [],
+    [
+      'No',
+      'Kode Tab',
+      'ID Kelas',
+      'Nama Kelas',
+      'Fase',
+      'Nama Sekolah',
+      'Tahun Pelajaran',
+      'Semester',
+      'Wali Kelas',
+      'Jumlah Siswa',
+      'Jumlah Mapel',
+      'Diperbarui',
+    ],
+    ...classes.map((cls, idx) => [
+      idx + 1,
+      `K${idx + 1}`,
+      cls.meta.id,
+      cls.meta.name,
+      cls.meta.phase,
+      cls.meta.schoolIdentity.schoolName,
+      cls.meta.schoolIdentity.academicYear,
+      cls.meta.schoolIdentity.semester,
+      cls.meta.classIdentity.teacherName,
+      cls.students.length,
+      cls.subjects.length,
+      cls.meta.updatedAt,
+    ]),
+  ];
+
+  const customTemplates = raporTemplates?.customTemplates ?? [];
+  const templateRows: (string | number)[][] = [
+    ['TEMPLATE RAPOR KUSTOM & OCR'],
+    [
+      'Template Aktif ID',
+      raporTemplates?.activeTemplateId ?? PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
+    ],
+    [],
+    [
+      'ID Template',
+      'Nama Template',
+      'Sumber',
+      'Judul Dokumen',
+      'Layout 2 Halaman',
+      'Diperbarui',
+      'Konfigurasi Lengkap JSON',
+    ],
+    ...customTemplates.map((tpl) => [
+      tpl.id,
+      tpl.name,
+      tpl.source,
+      tpl.documentTitle,
+      tpl.twoPageLayout ? 'Ya' : 'Tidak',
+      tpl.updatedAt,
+      JSON.stringify(tpl),
+    ]),
+  ];
+
+  const classTabs: PreparedGoogleSheetTab[] = [];
+
+  classes.forEach((cls, idx) => {
+    const code = `K${idx + 1}`;
+    const singlePrepared = prepareFullDatabaseSheetData(cls);
+    const shortClass = cls.meta.name.replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 20);
+
+    for (const tab of singlePrepared.tabs) {
+      let desiredTitle = `${code} - ${tab.title}`;
+      if (
+        tab.title === SHEET_TITLE_SCHOOL ||
+        tab.title === SHEET_TITLE_STUDENTS ||
+        tab.title === SHEET_TITLE_LEGER
+      ) {
+        desiredTitle = `${code} - ${tab.title} - ${shortClass}`;
+      } else if (tab.title.startsWith(SUBJECT_TAB_PREFIX)) {
+        const subjPart = tab.title.slice(SUBJECT_TAB_PREFIX.length);
+        desiredTitle = `${code} - ${SUBJECT_TAB_PREFIX}${subjPart}`;
+      }
+      const uniqueTitle = sanitizeSheetTabTitle(desiredTitle, usedTitles);
+      classTabs.push({
+        title: uniqueTitle,
+        rows: tab.rows,
+      });
+    }
+  });
+
+  return {
+    spreadsheetTitle,
+    tabs: [
+      { title: SHEET_TITLE_DB_SUMMARY, rows: summaryRows },
+      { title: SHEET_TITLE_TEMPLATES, rows: templateRows },
+      ...classTabs,
+    ],
+  };
+}
+
+export function parseAllClassesDatabaseSheets(
+  sheetsData: { title: string; values: string[][] }[],
+  fallbackTemplates?: RaporTemplateStore
+): WorkspaceBackupPayload {
+  const summarySheet = sheetsData.find(
+    (s) => s.title.trim().toLowerCase() === SHEET_TITLE_DB_SUMMARY.toLowerCase()
+  );
+
+  // Extract activeClassId & exportedAt from Ringkasan Database
+  let exportedAt = new Date().toISOString();
+  let preferredActiveClassId = '';
+  const summaryMetaByCode = new Map<
+    string,
+    { id: string; name: string; phase: Phase }
+  >();
+
+  if (summarySheet && summarySheet.values.length > 0) {
+    for (const row of summarySheet.values.slice(0, 4)) {
+      for (let c = 0; c < row.length - 1; c++) {
+        const label = cellStr(row, c).toLowerCase();
+        const val = cellStr(row, c + 1);
+        if (label === 'diekspor pada' && val) exportedAt = val;
+        if (label === 'kelas aktif id' && val) preferredActiveClassId = val;
+      }
+    }
+
+    const headerIdx = summarySheet.values.findIndex((row) =>
+      row.some((cell) => String(cell).trim().toLowerCase() === 'kode tab')
+    );
+    if (headerIdx >= 0) {
+      const headers = summarySheet.values[headerIdx].map((h) =>
+        String(h).trim().toLowerCase()
+      );
+      const colCode = headers.indexOf('kode tab');
+      const colId = headers.indexOf('id kelas');
+      const colName = headers.indexOf('nama kelas');
+      const colPhase = headers.indexOf('fase');
+
+      for (let r = headerIdx + 1; r < summarySheet.values.length; r++) {
+        const row = summarySheet.values[r];
+        const code = cellStr(row, colCode);
+        const id = cellStr(row, colId);
+        const name = cellStr(row, colName);
+        if (!code || !name) continue;
+        summaryMetaByCode.set(code.toUpperCase(), {
+          id: id || `kelas_gs_${Date.now().toString(36)}_${r}`,
+          name,
+          phase: normalizePhase(cellStr(row, colPhase), 'Fase C'),
+        });
+      }
+    }
+  }
+
+  // Group class tabs by `K1 - ...`, `K2 - ...` prefix
+  const tabsByCode = new Map<string, { title: string; values: string[][] }[]>();
+  const prefixRegex = /^(K\d+)\s*-\s*(.+)$/i;
+
+  for (const tab of sheetsData) {
+    const match = tab.title.trim().match(prefixRegex);
+    if (!match) continue;
+    const code = match[1].toUpperCase();
+    const rawSubTitle = match[2].trim();
+    const subLower = rawSubTitle.toLowerCase();
+
+    let canonicalTitle = rawSubTitle;
+    if (subLower.startsWith(SHEET_TITLE_SCHOOL.toLowerCase())) {
+      canonicalTitle = SHEET_TITLE_SCHOOL;
+    } else if (subLower.startsWith(SHEET_TITLE_STUDENTS.toLowerCase())) {
+      canonicalTitle = SHEET_TITLE_STUDENTS;
+    } else if (subLower.startsWith(SHEET_TITLE_LEGER.toLowerCase())) {
+      canonicalTitle = SHEET_TITLE_LEGER;
+    }
+
+    const group = tabsByCode.get(code) ?? [];
+    group.push({ title: canonicalTitle, values: tab.values });
+    tabsByCode.set(code, group);
+  }
+
+  const classes: ClassBundle[] = [];
+
+  if (tabsByCode.size > 0) {
+    const orderedCodes = Array.from(
+      new Set([...summaryMetaByCode.keys(), ...tabsByCode.keys()])
+    );
+
+    for (const code of orderedCodes) {
+      const classTabs = tabsByCode.get(code);
+      if (!classTabs || classTabs.length === 0) continue;
+
+      const summaryMeta = summaryMetaByCode.get(code);
+      // Also peek ID Kelas inside Identitas Sekolah tab if present
+      let idFromSchoolTab = summaryMeta?.id ?? '';
+      let nameFromSchoolTab = summaryMeta?.name ?? `Kelas ${code}`;
+      const schoolTab = classTabs.find(
+        (t) => t.title.toLowerCase() === SHEET_TITLE_SCHOOL.toLowerCase()
+      );
+      if (schoolTab) {
+        for (const row of schoolTab.values) {
+          const k = cellStr(row, 0).toLowerCase();
+          const v = cellStr(row, 1);
+          if (k === 'id kelas' && v) idFromSchoolTab = v;
+          if (k === 'nama kelas' && v) nameFromSchoolTab = v;
+        }
+      }
+
+      const skeleton = createEmptyClassBundle({
+        id: idFromSchoolTab || `kelas_gs_${code.toLowerCase()}_${Date.now().toString(36)}`,
+        name: nameFromSchoolTab,
+        phase: summaryMeta?.phase ?? 'Fase C',
+      });
+
+      const parsed = parseGoogleSheetsToClassBundle(skeleton, classTabs);
+      classes.push(parsed.updatedBundle);
+    }
+  } else {
+    // Fallback: single-class Google Sheet format (no [K1] prefix)
+    let idFromSchool = '';
+    let nameFromSchool = 'Kelas Impor Sheets';
+    const schoolTab = sheetsData.find(
+      (s) => s.title.trim().toLowerCase() === SHEET_TITLE_SCHOOL.toLowerCase()
+    );
+    if (schoolTab) {
+      for (const row of schoolTab.values) {
+        const k = cellStr(row, 0).toLowerCase();
+        const v = cellStr(row, 1);
+        if (k === 'id kelas' && v) idFromSchool = v;
+        if (k === 'nama kelas' && v) nameFromSchool = v;
+      }
+    }
+    const skeleton = createEmptyClassBundle({
+      id: idFromSchool || `kelas_gs_${Date.now().toString(36)}`,
+      name: nameFromSchool,
+    });
+    const parsed = parseGoogleSheetsToClassBundle(skeleton, sheetsData);
+    classes.push(parsed.updatedBundle);
+  }
+
+  // Parse Template Rapor tab if present
+  let raporTemplates: RaporTemplateStore | undefined = fallbackTemplates;
+  const tplSheet = sheetsData.find(
+    (s) => s.title.trim().toLowerCase() === SHEET_TITLE_TEMPLATES.toLowerCase()
+  );
+  if (tplSheet && tplSheet.values.length > 0) {
+    let activeTplId =
+      fallbackTemplates?.activeTemplateId ?? PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id;
+    for (const row of tplSheet.values.slice(0, 4)) {
+      if (cellStr(row, 0).toLowerCase() === 'template aktif id' && cellStr(row, 1)) {
+        activeTplId = cellStr(row, 1);
+      }
+    }
+
+    const headerIdx = tplSheet.values.findIndex((row) =>
+      row.some((c) => String(c).trim().toLowerCase() === 'konfigurasi lengkap json')
+    );
+    const parsedTemplates: RaporTemplateConfig[] = [];
+    if (headerIdx >= 0) {
+      const headers = tplSheet.values[headerIdx].map((h) =>
+        String(h).trim().toLowerCase()
+      );
+      const colJson = headers.indexOf('konfigurasi lengkap json');
+      for (let r = headerIdx + 1; r < tplSheet.values.length; r++) {
+        const rawJson = cellStr(tplSheet.values[r], colJson);
+        if (!rawJson) continue;
+        try {
+          const parsedObj = JSON.parse(rawJson) as Record<string, unknown>;
+          parsedTemplates.push(normalizeRaporTemplate(parsedObj));
+        } catch {
+          // ignore malformed template row
+        }
+      }
+    }
+
+    const validIds = new Set([
+      ...BUILTIN_RAPOR_TEMPLATES.map((t) => t.id),
+      ...parsedTemplates.map((t) => t.id),
+    ]);
+    raporTemplates = {
+      activeTemplateId: validIds.has(activeTplId)
+        ? activeTplId
+        : PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
+      customTemplates: parsedTemplates,
+    };
+  }
+
+  const activeClassId = classes.some((c) => c.meta.id === preferredActiveClassId)
+    ? preferredActiveClassId
+    : classes[0]?.meta.id ?? '';
+
+  return {
+    version: 2,
+    exportedAt,
+    activeClassId,
+    classes,
+    ...(raporTemplates ? { raporTemplates } : {}),
+  };
+}
+

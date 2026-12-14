@@ -432,7 +432,7 @@ export function generateERaporDescription(
   }
 
   return {
-    text: `${firstName}: ${highPhrase}${lowPhrase}`.replace(`${firstName}: `, ''),
+    text: `${highPhrase}${lowPhrase}`,
     highestTp: highest.tp,
     lowestTp: lowest.tp !== highest.tp ? lowest.tp : null,
     hasData: true,

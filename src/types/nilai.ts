@@ -3,7 +3,10 @@ export type Semester = '1' | '2';
 export type RoundingMode = 'integer' | 'decimal2';
 export type Gender = 'L' | 'P';
 
+export type UserRole = 'admin' | 'teacher';
+
 export type AppModuleId =
+  | 'admin'
   | 'dashboard'
   | 'students'
   | 'subjects'
@@ -19,6 +22,16 @@ export type AppModuleId =
   | 'assistant'
   | 'reports'
   | 'settings';
+
+export interface TeacherAccount {
+  id: string;
+  name: string;
+  email: string;
+  nip: string;
+  active: boolean;
+  assignedClassIds: string[];
+  updatedAt: string;
+}
 
 export interface SchoolIdentity {
   schoolName: string;
@@ -68,6 +81,7 @@ export interface ClassMetadata {
   classIdentity: ClassIdentity;
   gradingConfig: GradingConfig;
   reminders?: AcademicReminder[];
+  assignedTeacherEmails?: string[];
   updatedAt: string;
 }
 
@@ -181,6 +195,8 @@ export interface WorkspaceBackupPayload {
   activeClassId: string;
   classes: ClassBundle[];
   raporTemplates?: RaporTemplateStore;
+  teacherAccounts?: TeacherAccount[];
+  globalSchoolIdentity?: SchoolIdentity;
 }
 
 export interface ComputedStudentSubjectResult {

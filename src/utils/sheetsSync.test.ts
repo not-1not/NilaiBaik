@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSeedClassBundle } from '../data/seedData';
+import { createTestClassFixture as createSeedClassBundle } from './testFixtures';
 import {
   formatSheetSyncSummary,
   hasSheetSyncChanges,
@@ -188,4 +188,76 @@ test('parseGoogleSheetsToClassBundle preserves reverse grading metadata and hand
   assert.deepEqual(syncedEntry.reverseAutoCols, ['NH2', 'NH3', 'NH4', 'ASAS']);
   assert.equal(diff.updatedBundle.scores[mathSubj.id].reverseGrading?.enabled, true);
 });
+
+test('prepareAllClassesDatabaseSheetData and parseAllClassesDatabaseSheets round-trip all classes and templates', async () => {
+  const {
+    prepareAllClassesDatabaseSheetData,
+    parseAllClassesDatabaseSheets,
+    SHEET_TITLE_DB_SUMMARY,
+    SHEET_TITLE_TEMPLATES,
+  } = await import('./sheetsSync');
+  const { PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI } = await import('./raporTemplates');
+
+  const cls1 = createSeedClassBundle();
+  cls1.meta.id = 'kelas_5a_real';
+  cls1.meta.name = 'Kelas V-A';
+  cls1.students[0].ekskulRecords = [{ name: 'Pramuka', description: 'Aktif berlatih.' }];
+  cls1.students[0].achievements = ['Juara 1 Lomba Matematika'];
+
+  const cls2 = createSeedClassBundle();
+  cls2.meta.id = 'kelas_6b_real';
+  cls2.meta.name = 'Kelas VI-B';
+  cls2.meta.phase = 'Fase C';
+  cls2.students = cls2.students.slice(0, 3);
+
+  const customTpl = {
+    ...PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI,
+    id: 'tpl_custom_1',
+    name: 'Template Kustom Sekolah',
+    source: 'custom' as const,
+  };
+  const templateStore = {
+    activeTemplateId: customTpl.id,
+    customTemplates: [customTpl],
+  };
+
+  const prepared = prepareAllClassesDatabaseSheetData(
+    [cls1, cls2],
+    cls2.meta.id,
+    templateStore
+  );
+
+  assert.ok(prepared.spreadsheetTitle.includes('2 Kelas'));
+  assert.equal(prepared.tabs[0].title, SHEET_TITLE_DB_SUMMARY);
+  assert.equal(prepared.tabs[1].title, SHEET_TITLE_TEMPLATES);
+  assert.ok(prepared.tabs.some((t) => t.title.startsWith('K1 - ')));
+  assert.ok(prepared.tabs.some((t) => t.title.startsWith('K2 - ')));
+
+  const rawTabs = prepared.tabs.map((t) => ({
+    title: t.title,
+    values: t.rows.map((r) => r.map((c) => String(c))),
+  }));
+
+  const restored = parseAllClassesDatabaseSheets(rawTabs);
+  assert.equal(restored.classes.length, 2);
+  assert.equal(restored.activeClassId, 'kelas_6b_real');
+  assert.equal(restored.classes[0].meta.name, 'Kelas V-A');
+  assert.equal(restored.classes[1].meta.name, 'Kelas VI-B');
+  assert.equal(restored.classes[1].students.length, 3);
+  assert.equal(
+    restored.classes[0].students[0].ekskulRecords?.[0]?.name,
+    'Pramuka'
+  );
+  assert.equal(
+    restored.classes[0].students[0].achievements?.[0],
+    'Juara 1 Lomba Matematika'
+  );
+  assert.equal(restored.raporTemplates?.activeTemplateId, 'tpl_custom_1');
+  assert.equal(restored.raporTemplates?.customTemplates.length, 1);
+  assert.equal(
+    restored.raporTemplates?.customTemplates[0]?.name,
+    'Template Kustom Sekolah'
+  );
+});
+
 

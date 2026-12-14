@@ -4,7 +4,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   CheckCircle2,
-  Cloud,
   CloudUpload,
   CopyPlus,
   Database,
@@ -26,12 +25,14 @@ import type { ThemeMode } from '../../hooks/useTheme';
 import { getWorkspaceAccessToken } from '../../services/firebase';
 import {
   backupJsonToGoogleDrive,
+  createAllClassesGoogleSheet,
   createFullDatabaseGoogleSheet,
   deleteDriveBackup,
   downloadDriveBackup,
   listDriveBackups,
   listDriveSpreadsheets,
   readAndParseGoogleSheet,
+  readAndRestoreAllClassesGoogleSheet,
   updateFullDatabaseGoogleSheet,
   type DriveFileInfo,
   type SheetExportResult,
@@ -42,6 +43,7 @@ import type {
   RaporTemplateStore,
   RoundingMode,
   Semester,
+  UserRole,
   WorkspaceBackupPayload,
 } from '../../types/nilai';
 import {
@@ -49,7 +51,9 @@ import {
   hasSheetSyncChanges,
   type SheetSyncDiffSummary,
 } from '../../utils/sheetsSync';
+import { ADMIN_EMAIL } from '../../utils/workspaceMerge';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { GoogleSignInButton } from '../common/GoogleSignInButton';
 import { AcademicCalendarCard } from './AcademicCalendarCard';
 
 interface SettingsViewProps {
@@ -57,8 +61,8 @@ interface SettingsViewProps {
   allClasses: ClassBundle[];
   raporTemplates: RaporTemplateStore;
   user: User | null;
-  isSyncing: boolean;
-  sqlConfigured?: boolean;
+  userRole?: UserRole;
+  cloudSyncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   theme: ThemeMode;
   onSetTheme: (theme: ThemeMode) => void;
   onUpdateClassMeta: (meta: ClassMetadata) => void;
@@ -68,8 +72,7 @@ interface SettingsViewProps {
   onRequestClearClass: () => void;
   onRequestDeleteClass: () => void;
   onRequestGoogleSignIn: () => Promise<string | null>;
-  onManualSyncAll: () => Promise<void>;
-  onPullFromCloudSQL: () => Promise<void>;
+  onManualCloudSync?: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -103,8 +106,8 @@ export function SettingsView({
   allClasses,
   raporTemplates,
   user,
-  isSyncing,
-  sqlConfigured = false,
+  userRole = 'teacher',
+  cloudSyncStatus = 'idle',
   theme,
   onSetTheme,
   onUpdateClassMeta,
@@ -114,10 +117,10 @@ export function SettingsView({
   onRequestClearClass,
   onRequestDeleteClass,
   onRequestGoogleSignIn,
-  onManualSyncAll,
-  onPullFromCloudSQL,
+  onManualCloudSync,
   onNotify,
 }: SettingsViewProps) {
+  const isAdmin = userRole === 'admin';
   const [form, setForm] = useState<ClassMetadata>(activeClass.meta);
   const lastSyncedFormKeyRef = useRef<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -138,9 +141,12 @@ export function SettingsView({
   // Google Sheets full-database Backup & CRUD state
   const [isSheetBusy, setIsSheetBusy] = useState(false);
   const [showCreateSheetConfirm, setShowCreateSheetConfirm] = useState(false);
+  const [showCreateAllSheetsConfirm, setShowCreateAllSheetsConfirm] = useState(false);
   const [driveSheets, setDriveSheets] = useState<DriveFileInfo[]>([]);
   const [hasLoadedSheetsList, setHasLoadedSheetsList] = useState(false);
-  const [recentSheet, setRecentSheet] = useState<SheetExportResult | null>(null);
+  const [recentSheet, setRecentSheet] = useState<
+    (SheetExportResult & { isAllClasses?: boolean }) | null
+  >(null);
   const [pendingSheetUpdate, setPendingSheetUpdate] = useState<{
     id: string;
     name: string;
@@ -149,6 +155,10 @@ export function SettingsView({
     spreadsheetId: string;
     title: string;
     diff: SheetSyncDiffSummary;
+  } | null>(null);
+  const [pendingAllSheetsRestore, setPendingAllSheetsRestore] = useState<{
+    title: string;
+    payload: WorkspaceBackupPayload;
   } | null>(null);
   const [pendingSheetDelete, setPendingSheetDelete] = useState<DriveFileInfo | null>(
     null
@@ -311,12 +321,20 @@ export function SettingsView({
         token = await onRequestGoogleSignIn();
       }
       if (!token) return;
-      const files = await listDriveBackups(token);
-      setDriveFiles(files);
+      const [jsonFiles, sheetFiles] = await Promise.all([
+        listDriveBackups(token),
+        listDriveSpreadsheets(token),
+      ]);
+      const combined = [...sheetFiles, ...jsonFiles].sort((a, b) => {
+        const ta = a.modifiedTime ? Date.parse(a.modifiedTime) : 0;
+        const tb = b.modifiedTime ? Date.parse(b.modifiedTime) : 0;
+        return tb - ta;
+      });
+      setDriveFiles(combined);
       onNotify(
         'info',
-        files.length > 0
-          ? `Ditemukan ${files.length} file cadangan NILAIBAIK di Google Drive.`
+        combined.length > 0
+          ? `Ditemukan ${combined.length} file cadangan (Google Sheets & JSON) di Google Drive.`
           : 'Belum ada file cadangan NILAIBAIK di Google Drive.'
       );
     } catch (err) {
@@ -395,17 +413,18 @@ export function SettingsView({
     setIsSheetBusy(true);
     try {
       const token = await ensureToken(
-        'Masuk dengan akun Google diperlukan untuk membuat backup Google Sheets di Drive.'
+        'Masuk dengan akun Google Admin diperlukan untuk membuat backup Google Sheets di Drive.'
       );
       if (!token) return;
       const result = await createFullDatabaseGoogleSheet(token, activeClass);
-      setRecentSheet(result);
+      setRecentSheet({ ...result, isAllClasses: false });
       setDriveSheets((prev) => [
         {
           id: result.spreadsheetId,
           name: result.title,
           webViewLink: result.spreadsheetUrl,
           modifiedTime: new Date().toISOString(),
+          mimeType: 'application/vnd.google-apps.spreadsheet',
           appProperties: {
             app: 'nilaibaik',
             classId: activeClass.meta.id,
@@ -427,6 +446,96 @@ export function SettingsView({
     } finally {
       setIsSheetBusy(false);
       setShowCreateSheetConfirm(false);
+    }
+  };
+
+  const handleConfirmCreateAllClassesGoogleSheet = async () => {
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google Admin diperlukan untuk mencadangkan seluruh database ke Google Sheets.'
+      );
+      if (!token) return;
+      const result = await createAllClassesGoogleSheet(
+        token,
+        allClasses,
+        activeClass.meta.id,
+        raporTemplates
+      );
+      const sheetEntry: DriveFileInfo = {
+        id: result.spreadsheetId,
+        name: result.title,
+        webViewLink: result.spreadsheetUrl,
+        modifiedTime: new Date().toISOString(),
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+        appProperties: {
+          app: 'nilaibaik',
+          kind: 'all_classes_database',
+          classCount: String(allClasses.length),
+        },
+      };
+      setRecentSheet({ ...result, isAllClasses: true });
+      setDriveSheets((prev) => [
+        sheetEntry,
+        ...prev.filter((s) => s.id !== result.spreadsheetId),
+      ]);
+      setDriveFiles((prev) => [
+        sheetEntry,
+        ...prev.filter((f) => f.id !== result.spreadsheetId),
+      ]);
+      setHasLoadedSheetsList(true);
+      onNotify(
+        'success',
+        `Database lengkap (${allClasses.length} rombel) tersimpan dalam format Google Sheets di Google Drive.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat Google Sheets database lengkap.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+      setShowCreateAllSheetsConfirm(false);
+    }
+  };
+
+  const handlePreviewRestoreAllFromSheet = async (
+    spreadsheetId: string,
+    fallbackTitle: string
+  ) => {
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureToken(
+        'Masuk dengan akun Google Admin diperlukan untuk memulihkan database dari Google Sheets.'
+      );
+      if (!token) return;
+      const { title, payload } = await readAndRestoreAllClassesGoogleSheet(
+        token,
+        spreadsheetId,
+        raporTemplates
+      );
+      if (!payload.classes || payload.classes.length === 0) {
+        onNotify(
+          'error',
+          `File "${title || fallbackTitle}" belum memuat tab database multi-kelas (format K1 - ...). Untuk mengedit 1 kelas gunakan "Tarik Edit".`
+        );
+        return;
+      }
+      setPendingAllSheetsRestore({
+        title: title || fallbackTitle,
+        payload,
+      });
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Gagal membaca database Google Sheets dari Drive.'
+      );
+    } finally {
+      setIsSheetBusy(false);
     }
   };
 
@@ -655,7 +764,8 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* 1. Cloud Account & Database Sync Settings */}
+      {/* 1. Admin Google Account & Cloud Database Sync (Admin Only) */}
+      {isAdmin && (
       <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-start gap-3">
@@ -664,12 +774,12 @@ export function SettingsView({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Akun Google Terdaftar & Sinkronisasi Cloud
+                Akun Google Admin &amp; Database Cloud
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-2xl leading-relaxed">
                 {user
-                  ? `Akun aktif: ${user.email || user.displayName}. Data kelas disinkronkan ke Firestore, Google Drive${sqlConfigured ? ', dan Cloud SQL' : ''}.`
-                  : 'Masuk dengan akun Google untuk menyinkronkan seluruh kelas ke database cloud serta membuat backup Google Sheets di Drive.'}
+                  ? `Admin aktif: ${user.email || user.displayName}. Seluruh data kelas (${allClasses.length} rombel) & template rapor tersimpan otomatis di Database Cloud dan IndexedDB lokal, serta siap dicadangkan ke Google Sheets & Google Drive.`
+                  : `Login Google dibatasi khusus untuk akun Admin (${ADMIN_EMAIL}). Masuk sebagai Admin untuk menyinkronkan seluruh kelas ke Database Cloud serta menyimpan cadangan Google Sheets di Google Drive.`}
               </p>
             </div>
           </div>
@@ -677,86 +787,83 @@ export function SettingsView({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {user ? (
               <>
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={onPullFromCloudSQL}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  Muat Ulang dari Database
-                </button>
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={onManualSyncAll}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Cloud className="w-3.5 h-3.5" />
-                  {isSyncing ? 'Menyinkronkan...' : `Sinkronkan Semua (${allClasses.length} Kelas)`}
-                </button>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  Admin Terhubung
+                </span>
+                {onManualCloudSync && (
+                  <button
+                    type="button"
+                    disabled={cloudSyncStatus === 'syncing'}
+                    onClick={() => {
+                      void onManualCloudSync();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        cloudSyncStatus === 'syncing' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {cloudSyncStatus === 'syncing'
+                      ? 'Menyinkronkan...'
+                      : 'Sinkronkan Cloud'}
+                  </button>
+                )}
               </>
             ) : (
-              <button
-                type="button"
+              <GoogleSignInButton
                 onClick={onRequestGoogleSignIn}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
-              >
-                <Cloud className="w-4 h-4" />
-                Masuk dengan Akun Google
-              </button>
+                label="Masuk Admin (Google)"
+                title={`Login Google khusus Admin: ${ADMIN_EMAIL}`}
+              />
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
-            <div className="text-slate-500 dark:text-slate-400 font-medium">Penyimpanan Perangkat</div>
-            <div className="font-bold text-slate-900 dark:text-slate-100 mt-1">
-              IndexedDB Lokal · Aktif ({allClasses.length} rombel)
+            <div className="text-slate-500 dark:text-slate-400 font-medium">
+              Database Cloud &amp; Penyimpanan Lokal
             </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
-            <div className="text-slate-500 dark:text-slate-400 font-medium">Database Cloud</div>
             <div className="font-bold text-slate-900 dark:text-slate-100 mt-1">
               {user
-                ? sqlConfigured
-                  ? 'Firestore & Cloud SQL · Siap Sinkron'
-                  : 'Firestore Cloud · Aktif (SQL Opsional)'
-                : 'Menunggu Login Google'}
+                ? cloudSyncStatus === 'syncing'
+                  ? `Menyinkronkan ${allClasses.length} rombel ke Cloud...`
+                  : cloudSyncStatus === 'error'
+                  ? `Cloud tertunda · IndexedDB aktif (${allClasses.length} rombel)`
+                  : `Cloud & IndexedDB Tersinkron (${allClasses.length} rombel)`
+                : `IndexedDB Lokal Aktif (${allClasses.length} rombel)`}
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200/80 dark:border-slate-800">
-            <div className="text-slate-500 dark:text-slate-400 font-medium">Email Drive & Sheets</div>
+            <div className="text-slate-500 dark:text-slate-400 font-medium">
+              Akses Admin Google (Drive &amp; Sheets)
+            </div>
             <div className="font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
-              {user ? user.email || user.displayName : 'Belum terhubung'}
+              {user ? user.email || user.displayName : `Khusus Admin: ${ADMIN_EMAIL}`}
             </div>
           </div>
         </div>
       </section>
+      )}
 
-      {/* 2. Backup & CRUD Google Sheets (1 File Lengkap per Kelas, 1 Tab per Mapel) */}
+      {/* 2. Backup & CRUD Google Sheets (Semua Kelas & Per Kelas — Admin Only) */}
+      {isAdmin && (
       <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Backup &amp; Edit CRUD via Google Sheets (Google Drive)
+                Database Google Sheets di Google Drive
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed max-w-2xl">
-                Mencadangkan seluruh database <strong className="text-slate-900 dark:text-slate-100">{activeClass.meta.name}</strong> dalam{' '}
-                <strong className="text-slate-900 dark:text-slate-100">1 file Google Sheets</strong> ke akun Drive terdaftar (
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {user?.email || 'login Google saat membuat backup'}
-                </span>
-                ) berisi sheet <strong className="text-slate-900 dark:text-slate-100">Identitas Sekolah</strong>,{' '}
-                <strong className="text-slate-900 dark:text-slate-100">Identitas Siswa</strong>, <strong className="text-slate-900 dark:text-slate-100">Leger &amp; Peringkat</strong>, serta{' '}
-                <strong className="text-slate-900 dark:text-slate-100">{activeClass.subjects.length} sheet nilai terpisah per mata pelajaran</strong>.
-                Input dan edit data langsung di Google Sheets, lalu klik{' '}
-                <strong className="text-slate-900 dark:text-slate-100">Tarik Edit dari Sheets</strong> untuk memperbarui aplikasi.
+                Simpan seluruh database aplikasi (<strong className="text-slate-900 dark:text-slate-100">{allClasses.length} rombel</strong> + template rapor) dalam format{' '}
+                <strong className="text-slate-900 dark:text-slate-100">Google Sheets</strong> di Google Drive Admin ({user?.email || ADMIN_EMAIL}), atau buat file CRUD khusus{' '}
+                <strong className="text-slate-900 dark:text-slate-100">{activeClass.meta.name}</strong> ({3 + activeClass.subjects.length} tab) untuk diedit langsung dua arah.
               </p>
             </div>
           </div>
@@ -775,10 +882,19 @@ export function SettingsView({
               type="button"
               disabled={isSheetBusy}
               onClick={() => setShowCreateSheetConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-xs sm:text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Backup 1 Kelas (CRUD)
+            </button>
+            <button
+              type="button"
+              disabled={isSheetBusy}
+              onClick={() => setShowCreateAllSheetsConfirm(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              Backup Google Sheets
+              Backup Semua Kelas ke Sheets
             </button>
           </div>
         </div>
@@ -791,7 +907,9 @@ export function SettingsView({
                 File aktif: {recentSheet.title}
               </span>
               <span className="text-xs text-emerald-800 dark:text-emerald-300">
-                Edit nilai/siswa/sekolah di Google Sheets lalu tarik perubahan ke aplikasi.
+                {recentSheet.isAllClasses
+                  ? 'Cadangan lengkap seluruh kelas & template rapor dalam format Google Sheets.'
+                  : 'Edit nilai/siswa/sekolah di Google Sheets lalu tarik perubahan ke aplikasi.'}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -803,31 +921,50 @@ export function SettingsView({
               >
                 Buka Sheets <ExternalLink className="w-3.5 h-3.5" />
               </a>
-              <button
-                type="button"
-                disabled={isSheetBusy}
-                onClick={() =>
-                  handlePreviewPullFromSheet(recentSheet.spreadsheetId, recentSheet.title)
-                }
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                <ArrowDownToLine className="w-3.5 h-3.5" />
-                Tarik Edit dari Sheets
-              </button>
-              <button
-                type="button"
-                disabled={isSheetBusy}
-                onClick={() =>
-                  setPendingSheetUpdate({
-                    id: recentSheet.spreadsheetId,
-                    name: recentSheet.title,
-                  })
-                }
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                <ArrowUpFromLine className="w-3.5 h-3.5" />
-                Update ke Sheets
-              </button>
+              {recentSheet.isAllClasses ? (
+                <button
+                  type="button"
+                  disabled={isSheetBusy}
+                  onClick={() =>
+                    handlePreviewRestoreAllFromSheet(
+                      recentSheet.spreadsheetId,
+                      recentSheet.title
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  Pulihkan Semua Kelas
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSheetBusy}
+                    onClick={() =>
+                      handlePreviewPullFromSheet(recentSheet.spreadsheetId, recentSheet.title)
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <ArrowDownToLine className="w-3.5 h-3.5" />
+                    Tarik Edit dari Sheets
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSheetBusy}
+                    onClick={() =>
+                      setPendingSheetUpdate({
+                        id: recentSheet.spreadsheetId,
+                        name: recentSheet.title,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <ArrowUpFromLine className="w-3.5 h-3.5" />
+                    Update ke Sheets
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -836,78 +973,105 @@ export function SettingsView({
         {hasLoadedSheetsList && driveSheets.length === 0 ? (
           <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#17223B] border border-slate-200 dark:border-slate-800 px-4 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
             Belum ada file Google Sheets NILAIBAIK di Drive. Klik{' '}
-            <strong>Backup Google Sheets</strong> untuk membuat file database kelas pertama Anda.
+            <strong>Backup Semua Kelas ke Sheets</strong> untuk menyimpan seluruh database dalam format Google Sheets.
           </div>
         ) : (
           driveSheets.length > 0 && (
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
-              {driveSheets.map((sheet) => (
-                <div
-                  key={sheet.id}
-                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                      <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                        {sheet.name}
-                      </span>
+              {driveSheets.map((sheet) => {
+                const isAllClassesSheet =
+                  sheet.appProperties?.kind === 'all_classes_database' ||
+                  sheet.name.toLowerCase().includes('database lengkap');
+                return (
+                  <div
+                    key={sheet.id}
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                        <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {sheet.name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 pl-6">
+                        {isAllClassesSheet
+                          ? 'Database Lengkap (Semua Kelas)'
+                          : sheet.appProperties?.kind === 'database_crud'
+                          ? 'Database 1 Kelas (CRUD)'
+                          : 'Google Sheets Drive'}
+                        {sheet.modifiedTime
+                          ? ` · Diubah: ${new Date(sheet.modifiedTime).toLocaleString('id-ID')}`
+                          : ''}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 pl-6">
-                      {sheet.modifiedTime
-                        ? `Diubah: ${new Date(sheet.modifiedTime).toLocaleString('id-ID')}`
-                        : 'Google Sheets Drive'}
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
-                    {sheet.webViewLink && (
-                      <a
-                        href={sheet.webViewLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                      {sheet.webViewLink && (
+                        <a
+                          href={sheet.webViewLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                        >
+                          Buka <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {isAllClassesSheet ? (
+                        <button
+                          type="button"
+                          disabled={isSheetBusy}
+                          onClick={() =>
+                            handlePreviewRestoreAllFromSheet(sheet.id, sheet.name)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-700 dark:bg-blue-600 text-white font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
+                        >
+                          <ArrowDownToLine className="w-3 h-3" />
+                          Pulihkan Semua Kelas
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isSheetBusy}
+                            onClick={() => handlePreviewPullFromSheet(sheet.id, sheet.name)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-700 dark:bg-blue-600 text-white font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            <ArrowDownToLine className="w-3 h-3" />
+                            Tarik Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSheetBusy}
+                            onClick={() =>
+                              setPendingSheetUpdate({ id: sheet.id, name: sheet.name })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            <ArrowUpFromLine className="w-3 h-3" />
+                            Update Sheets
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isSheetBusy}
+                        onClick={() => setPendingSheetDelete(sheet)}
+                        aria-label={`Hapus Google Sheets ${sheet.name}`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50"
+                        title="Hapus dari Drive"
                       >
-                        Buka <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isSheetBusy}
-                      onClick={() => handlePreviewPullFromSheet(sheet.id, sheet.name)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-700 dark:bg-blue-600 text-white font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <ArrowDownToLine className="w-3 h-3" />
-                      Tarik Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSheetBusy}
-                      onClick={() =>
-                        setPendingSheetUpdate({ id: sheet.id, name: sheet.name })
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <ArrowUpFromLine className="w-3 h-3" />
-                      Update Sheets
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSheetBusy}
-                      onClick={() => setPendingSheetDelete(sheet)}
-                      aria-label={`Hapus Google Sheets ${sheet.name}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50"
-                      title="Hapus dari Drive"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
         )}
       </section>
+      )}
 
       <form onSubmit={handleSave} className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1325,16 +1489,18 @@ export function SettingsView({
       </form>
 
       {/* Local & Google Drive Backup */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-2' : ''} gap-6`}>
         <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
             <HardDrive className="w-5 h-5 text-slate-700 dark:text-slate-300" />
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Cadangan & Pemulihan Lokal (.json)
+              {isAdmin ? 'Cadangan & Pemulihan Lokal (.json)' : 'Ekspor Cadangan Kelas (.json)'}
             </h2>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Seluruh data otomatis tersimpan di perangkat ini (IndexedDB). Unduh file JSON sebagai arsip sekolah atau pulihkan data di perangkat lain.
+            {isAdmin
+              ? 'Seluruh data otomatis tersimpan di Database Cloud & perangkat ini. Unduh file JSON sebagai arsip sekolah atau pulihkan data di perangkat lain.'
+              : 'Unduh salinan JSON data kelas yang Anda ampu sebagai arsip pribadi guru.'}
           </p>
           <div className="flex flex-wrap gap-3">
             <button
@@ -1346,43 +1512,59 @@ export function SettingsView({
               Unduh Backup JSON
             </button>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json"
-              onChange={handleFileSelect}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 whitespace-nowrap shrink-0"
-            >
-              <Upload className="w-4 h-4" />
-              Pulihkan dari JSON
-            </button>
+            {isAdmin && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] dark:bg-slate-700 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 dark:hover:bg-slate-600 whitespace-nowrap shrink-0"
+                >
+                  <Upload className="w-4 h-4" />
+                  Pulihkan dari JSON
+                </button>
+              </>
+            )}
           </div>
         </section>
 
+        {isAdmin && (
         <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
             <CloudUpload className="w-5 h-5 text-blue-700 dark:text-blue-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Cadangan Google Drive
+              Cadangan Google Drive (Google Sheets &amp; JSON)
             </h2>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Simpan salinan file backup NILAIBAIK langsung ke Google Drive Anda agar aman meskipun berganti perangkat atau browser.
+            Simpan salinan seluruh database ke Google Drive Admin dalam format{' '}
+            <strong className="text-slate-900 dark:text-slate-100">Google Sheets</strong> (mudah dibaca dan diaudit) maupun file{' '}
+            <strong className="text-slate-900 dark:text-slate-100">JSON</strong>.
           </p>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
-              disabled={isDriveBusy}
+              disabled={isSheetBusy || isDriveBusy}
+              onClick={() => setShowCreateAllSheetsConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Backup Sheets ke Drive
+            </button>
+            <button
+              type="button"
+              disabled={isDriveBusy || isSheetBusy}
               onClick={() => setShowDriveBackupConfirm(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <CloudUpload className="w-4 h-4" />
-              Cadangkan ke Google Drive
+              Cadangkan JSON ke Drive
             </button>
             <button
               type="button"
@@ -1395,55 +1577,75 @@ export function SettingsView({
           </div>
 
           {driveFiles.length > 0 && (
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-44 overflow-y-auto">
-              {driveFiles.map((f) => (
-                <div
-                  key={f.id}
-                  className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                      {f.name}
-                    </div>
-                    {f.modifiedTime && (
-                      <div className="text-[11px] text-slate-400 dark:text-slate-500">
-                        {new Date(f.modifiedTime).toLocaleString('id-ID')}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-52 overflow-y-auto">
+              {driveFiles.map((f) => {
+                const isSpreadsheet =
+                  f.mimeType === 'application/vnd.google-apps.spreadsheet';
+                return (
+                  <div
+                    key={f.id}
+                    className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        {isSpreadsheet ? (
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                        ) : (
+                          <HardDrive className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400 shrink-0" />
+                        )}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {f.name}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {f.webViewLink && (
-                      <a
-                        href={f.webViewLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Buka ${f.name} di Drive`}
-                        className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                      <div className="text-[11px] text-slate-400 dark:text-slate-500 pl-5">
+                        {isSpreadsheet ? 'Google Sheets' : 'JSON'}
+                        {f.modifiedTime
+                          ? ` · ${new Date(f.modifiedTime).toLocaleString('id-ID')}`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {f.webViewLink && (
+                        <a
+                          href={f.webViewLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Buka ${f.name} di Drive`}
+                          className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isSheetBusy || isDriveBusy}
+                        onClick={() => {
+                          if (isSpreadsheet) {
+                            void handlePreviewRestoreAllFromSheet(f.id, f.name);
+                          } else {
+                            setPendingDriveRestore(f);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50 whitespace-nowrap shrink-0"
                       >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setPendingDriveRestore(f)}
-                      className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 whitespace-nowrap shrink-0"
-                    >
-                      Pulihkan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDriveDelete(f)}
-                      aria-label={`Hapus ${f.name} dari Drive`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                        Pulihkan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDriveDelete(f)}
+                        aria-label={`Hapus ${f.name} dari Drive`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
+        )}
       </div>
 
       {/* Academic Calendar & Teacher Reminders */}
@@ -1459,7 +1661,8 @@ export function SettingsView({
         onNotify={onNotify}
       />
 
-      {/* Active Class Lifecycle: Clone, Clear, Delete */}
+      {/* Active Class Lifecycle: Clone, Clear, Delete (Admin Only) */}
+      {isAdmin && (
       <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -1486,7 +1689,7 @@ export function SettingsView({
             <RotateCcw className="w-4 h-4" />
             Kosongkan Kelas
           </button>
-          {allClasses.length > 1 && (
+          {allClasses.length > 0 && (
             <button
               type="button"
               onClick={onRequestDeleteClass}
@@ -1498,6 +1701,7 @@ export function SettingsView({
           )}
         </div>
       </section>
+      )}
 
       {/* Restore JSON Confirmation */}
       <ConfirmDialog
@@ -1594,12 +1798,47 @@ export function SettingsView({
                 pendingSheetPull.diff.warnings.length > 0
                   ? ` Catatan: ${pendingSheetPull.diff.warnings[0]}`
                   : ''
-              } Data kelas aktif di perangkat & cloud akan diperbarui.`
+              } Data kelas aktif di perangkat akan diperbarui.`
             : ''
         }
         confirmLabel="Ya, Terapkan Perubahan"
         onConfirm={handleConfirmApplySheetPull}
         onCancel={() => setPendingSheetPull(null)}
+      />
+
+      {/* Create Full Multi-Class Google Sheets Confirmation */}
+      <ConfirmDialog
+        open={showCreateAllSheetsConfirm}
+        variant="primary"
+        busy={isSheetBusy}
+        title="Simpan Database Lengkap ke Google Sheets?"
+        description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive Admin (${
+          user?.email || ADMIN_EMAIL
+        }) berisi seluruh ${allClasses.length} rombel/kelas beserta siswa, mapel, nilai, dan template rapor.`}
+        confirmLabel="Ya, Simpan ke Google Sheets"
+        onConfirm={handleConfirmCreateAllClassesGoogleSheet}
+        onCancel={() => setShowCreateAllSheetsConfirm(false)}
+      />
+
+      {/* Restore All Classes from Google Sheets Confirmation */}
+      <ConfirmDialog
+        open={Boolean(pendingAllSheetsRestore)}
+        title="Pulihkan Database dari Google Sheets?"
+        description={`File "${pendingAllSheetsRestore?.title}" memuat ${
+          pendingAllSheetsRestore?.payload.classes.length ?? 0
+        } kelas. Memulihkan data ini akan mengganti data rombel aktif saat ini dan menyinkronkannya ke database.`}
+        confirmLabel="Ya, Pulihkan Semua Kelas"
+        onConfirm={() => {
+          if (pendingAllSheetsRestore) {
+            onRestoreBackup(pendingAllSheetsRestore.payload);
+            onNotify(
+              'success',
+              `Berhasil memulihkan ${pendingAllSheetsRestore.payload.classes.length} rombel dari Google Sheets.`
+            );
+          }
+          setPendingAllSheetsRestore(null);
+        }}
+        onCancel={() => setPendingAllSheetsRestore(null)}
       />
 
       {/* Delete Google Sheet in Drive Confirmation */}

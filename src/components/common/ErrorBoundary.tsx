@@ -30,13 +30,21 @@ export class ErrorBoundary extends React.Component<
         const parsed = JSON.parse(this.state.message) as {
           error?: string;
           operationType?: string;
-          path?: string;
+          path?: string | null;
         };
-        if (parsed.error && parsed.operationType) {
-          friendly = `Operasi cloud (${parsed.operationType}) gagal pada ${parsed.path ?? 'dokumen'}: ${parsed.error}`;
+        if (parsed && typeof parsed.error === 'string' && parsed.operationType) {
+          const opLabel =
+            parsed.operationType === 'list' || parsed.operationType === 'get'
+              ? 'membaca'
+              : parsed.operationType === 'delete'
+              ? 'menghapus'
+              : 'menyimpan';
+          friendly = `Terjadi kendala saat ${opLabel} data database cloud${
+            parsed.path ? ` (${parsed.path})` : ''
+          }: ${parsed.error}`;
         }
       } catch {
-        // standard message
+        // Use original message when not JSON
       }
 
       return (
@@ -48,7 +56,7 @@ export class ErrorBoundary extends React.Component<
             <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">
               Terjadi Gangguan Aplikasi
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">{friendly}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed break-words">{friendly}</p>
             <button
               type="button"
               onClick={() => {

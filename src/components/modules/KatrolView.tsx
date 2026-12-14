@@ -78,13 +78,35 @@ export function KatrolView({
     );
   }, [activeClass.students, activeClass.meta.gradingConfig, subject, sheet, katrolFinal, katrolQuick]);
 
+  const availableColumns: { key: AssessmentColumnKey; label: string }[] = useMemo(() => {
+    if (!subject) {
+      return [
+        { key: 'ASTS', label: 'ASTS (Sumatif Tengah Semester)' },
+        { key: 'ASAS', label: 'ASAS (Sumatif Akhir Semester)' },
+      ];
+    }
+    return [
+      ...subject.nhColumns
+        .filter((c) => c.enabled)
+        .map((c) => ({ key: c.key as AssessmentColumnKey, label: `${c.key} (${c.label})` })),
+      { key: 'ASTS', label: 'ASTS (Sumatif Tengah Semester)' },
+      { key: 'ASAS', label: 'ASAS (Sumatif Akhir Semester)' },
+    ];
+  }, [subject]);
+
+  const effectiveQuickTargetCol: AssessmentColumnKey = availableColumns.some(
+    (c) => c.key === katrolQuick.targetColumn
+  )
+    ? katrolQuick.targetColumn
+    : 'ASTS';
+
   const quickPreviewResults = useMemo(() => {
     if (!subject) return {};
     const previewSheet: SubjectScoreSheet = {
       subjectId: subject.id,
       gradesByStudent: sheet?.gradesByStudent ?? {},
       katrolFinal,
-      katrolQuick: { ...katrolQuick, enabled: true },
+      katrolQuick: { ...katrolQuick, enabled: true, targetColumn: effectiveQuickTargetCol },
     };
     return computeSubjectResultsForClass(
       activeClass.students,
@@ -92,7 +114,15 @@ export function KatrolView({
       previewSheet,
       activeClass.meta.gradingConfig
     );
-  }, [activeClass.students, activeClass.meta.gradingConfig, subject, sheet, katrolFinal, katrolQuick]);
+  }, [
+    activeClass.students,
+    activeClass.meta.gradingConfig,
+    subject,
+    sheet,
+    katrolFinal,
+    katrolQuick,
+    effectiveQuickTargetCol,
+  ]);
 
   const impactStats = useMemo(() => {
     if (!subject) return { helpedPass: 0, avgRaw: null as number | null, avgNew: null as number | null };
@@ -133,18 +163,6 @@ export function KatrolView({
   }
 
   const rounding = activeClass.meta.gradingConfig.roundingMode;
-  const availableColumns: { key: AssessmentColumnKey; label: string }[] = [
-    ...subject.nhColumns
-      .filter((c) => c.enabled)
-      .map((c) => ({ key: c.key as AssessmentColumnKey, label: `${c.key} (${c.label})` })),
-    { key: 'ASTS', label: 'ASTS (Sumatif Tengah Semester)' },
-    { key: 'ASAS', label: 'ASAS (Sumatif Akhir Semester)' },
-  ];
-  const effectiveQuickTargetCol: AssessmentColumnKey = availableColumns.some(
-    (c) => c.key === katrolQuick.targetColumn
-  )
-    ? katrolQuick.targetColumn
-    : 'ASTS';
 
   const getRawColumnValue = (studentId: string, colKey: AssessmentColumnKey): number | null => {
     const entry = sheet?.gradesByStudent?.[studentId] ?? DEFAULT_SCORE_ENTRY();

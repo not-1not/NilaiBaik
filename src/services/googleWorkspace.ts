@@ -1,6 +1,13 @@
-import type { ClassBundle, WorkspaceBackupPayload } from '../types/nilai';
+import { clearWorkspaceAccessToken } from './firebase';
+import type {
+  ClassBundle,
+  RaporTemplateStore,
+  WorkspaceBackupPayload,
+} from '../types/nilai';
 import {
+  parseAllClassesDatabaseSheets,
   parseGoogleSheetsToClassBundle,
+  prepareAllClassesDatabaseSheetData,
   prepareFullDatabaseSheetData,
   SUBJECT_TAB_PREFIX,
   type SheetSyncDiffSummary,
@@ -27,6 +34,7 @@ function escapeSheetRangeTitle(title: string): string {
 
 async function parseGoogleError(res: Response, fallbackPrefix: string): Promise<Error> {
   if (res.status === 401) {
+    clearWorkspaceAccessToken();
     return new Error(
       'Sesi login Google berakhir. Silakan klik Masuk Google ulang untuk mengakses Drive & Sheets.'
     );
@@ -46,7 +54,7 @@ async function parseGoogleError(res: Response, fallbackPrefix: string): Promise<
 async function tagDriveAppProperties(
   accessToken: string,
   fileId: string,
-  classId: string
+  props: { classId?: string; kind: 'database_crud' | 'all_classes_database'; classCount?: string }
 ): Promise<void> {
   try {
     await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
@@ -58,8 +66,9 @@ async function tagDriveAppProperties(
       body: JSON.stringify({
         appProperties: {
           app: 'nilaibaik',
-          classId,
-          kind: 'database_crud',
+          kind: props.kind,
+          ...(props.classId ? { classId: props.classId } : {}),
+          ...(props.classCount ? { classCount: props.classCount } : {}),
         },
       }),
     });
@@ -122,7 +131,89 @@ export async function createFullDatabaseGoogleSheet(
     );
   }
 
-  await tagDriveAppProperties(accessToken, created.spreadsheetId, bundle.meta.id);
+  await tagDriveAppProperties(accessToken, created.spreadsheetId, {
+    classId: bundle.meta.id,
+    kind: 'database_crud',
+  });
+
+  return {
+    spreadsheetId: created.spreadsheetId,
+    spreadsheetUrl: created.spreadsheetUrl,
+    title: prepared.spreadsheetTitle,
+  };
+}
+
+export async function createAllClassesGoogleSheet(
+  accessToken: string,
+  classes: ClassBundle[],
+  activeClassId: string,
+  raporTemplates?: RaporTemplateStore
+): Promise<SheetExportResult> {
+  const prepared = prepareAllClassesDatabaseSheetData(
+    classes,
+    activeClassId,
+    raporTemplates
+  );
+
+  const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      properties: { title: prepared.spreadsheetTitle },
+      sheets: prepared.tabs.map((tab) => ({
+        properties: { title: tab.title },
+      })),
+    }),
+  });
+
+  if (!createRes.ok) {
+    throw await parseGoogleError(
+      createRes,
+      'Gagal membuat Google Sheets database lengkap'
+    );
+  }
+
+  const created = (await createRes.json()) as {
+    spreadsheetId: string;
+    spreadsheetUrl: string;
+  };
+
+  // Write values in chunks of 20 tabs so large multi-class payloads stay clean
+  for (let i = 0; i < prepared.tabs.length; i += 20) {
+    const chunk = prepared.tabs.slice(i, i + 20);
+    const batchRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${created.spreadsheetId}/values:batchUpdate`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: chunk.map((tab) => ({
+            range: `${escapeSheetRangeTitle(tab.title)}!A1`,
+            values: tab.rows,
+          })),
+        }),
+      }
+    );
+
+    if (!batchRes.ok) {
+      throw await parseGoogleError(
+        batchRes,
+        'Google Sheets dibuat tetapi gagal mengisi sebagian tab database'
+      );
+    }
+  }
+
+  await tagDriveAppProperties(accessToken, created.spreadsheetId, {
+    kind: 'all_classes_database',
+    classCount: String(classes.length),
+  });
 
   return {
     spreadsheetId: created.spreadsheetId,
@@ -267,7 +358,10 @@ export async function updateFullDatabaseGoogleSheet(
     throw await parseGoogleError(writeRes, 'Gagal menulis pembaruan ke Google Sheets');
   }
 
-  await tagDriveAppProperties(accessToken, spreadsheetId, bundle.meta.id);
+  await tagDriveAppProperties(accessToken, spreadsheetId, {
+    classId: bundle.meta.id,
+    kind: 'database_crud',
+  });
 
   return {
     spreadsheetId,
@@ -276,11 +370,10 @@ export async function updateFullDatabaseGoogleSheet(
   };
 }
 
-export async function readAndParseGoogleSheet(
+async function fetchAllSheetTabValues(
   accessToken: string,
-  spreadsheetId: string,
-  currentBundle: ClassBundle
-): Promise<{ title: string; diff: SheetSyncDiffSummary }> {
+  spreadsheetId: string
+): Promise<{ title: string; tabsData: { title: string; values: string[][] }[] }> {
   const metaRes = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=properties.title,sheets.properties.title`,
     {
@@ -304,35 +397,66 @@ export async function readAndParseGoogleSheet(
     throw new Error('Google Sheets tidak memiliki tab sheet yang dapat dibaca.');
   }
 
-  const params = new URLSearchParams();
-  params.set('valueRenderOption', 'FORMATTED_VALUE');
-  for (const title of tabTitles) {
-    params.append('ranges', `${escapeSheetRangeTitle(title)}!A1:Z500`);
-  }
-
-  const valuesRes = await fetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet?${params.toString()}`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}` },
+  const tabsData: { title: string; values: string[][] }[] = [];
+  for (let i = 0; i < tabTitles.length; i += 20) {
+    const chunkTitles = tabTitles.slice(i, i + 20);
+    const params = new URLSearchParams();
+    params.set('valueRenderOption', 'FORMATTED_VALUE');
+    for (const title of chunkTitles) {
+      params.append('ranges', `${escapeSheetRangeTitle(title)}!A1:Z500`);
     }
-  );
-  if (!valuesRes.ok) {
-    throw await parseGoogleError(valuesRes, 'Gagal membaca data dari Google Sheets');
+
+    const valuesRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet?${params.toString()}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!valuesRes.ok) {
+      throw await parseGoogleError(valuesRes, 'Gagal membaca data dari Google Sheets');
+    }
+
+    const valuesJson = (await valuesRes.json()) as {
+      valueRanges?: { range?: string; values?: string[][] }[];
+    };
+
+    chunkTitles.forEach((title, idx) => {
+      tabsData.push({
+        title,
+        values: valuesJson.valueRanges?.[idx]?.values ?? [],
+      });
+    });
   }
 
-  const valuesJson = (await valuesRes.json()) as {
-    valueRanges?: { range?: string; values?: string[][] }[];
-  };
-
-  const sheetsData = tabTitles.map((title, idx) => ({
-    title,
-    values: valuesJson.valueRanges?.[idx]?.values ?? [],
-  }));
-
-  const diff = parseGoogleSheetsToClassBundle(currentBundle, sheetsData);
   return {
     title: metaJson.properties?.title || 'Google Sheets',
+    tabsData,
+  };
+}
+
+export async function readAndParseGoogleSheet(
+  accessToken: string,
+  spreadsheetId: string,
+  currentBundle: ClassBundle
+): Promise<{ title: string; diff: SheetSyncDiffSummary }> {
+  const { title, tabsData } = await fetchAllSheetTabValues(accessToken, spreadsheetId);
+  const diff = parseGoogleSheetsToClassBundle(currentBundle, tabsData);
+  return {
+    title,
     diff,
+  };
+}
+
+export async function readAndRestoreAllClassesGoogleSheet(
+  accessToken: string,
+  spreadsheetId: string,
+  fallbackTemplates?: RaporTemplateStore
+): Promise<{ title: string; payload: WorkspaceBackupPayload }> {
+  const { title, tabsData } = await fetchAllSheetTabValues(accessToken, spreadsheetId);
+  const payload = parseAllClassesDatabaseSheets(tabsData, fallbackTemplates);
+  return {
+    title,
+    payload,
   };
 }
 

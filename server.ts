@@ -5,20 +5,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type, type Content } from '@google/genai';
-import { isSqlConfigured } from './src/db/index.ts';
-import {
-  appendChatTurnForUid,
-  clearChatMessagesForUid,
-  deleteClassForUid,
-  getChatMessagesForUid,
-  getClassesForUid,
-  getOrCreateUser,
-  getRaporTemplateStoreForUid,
-  upsertClassForUid,
-  upsertRaporTemplateStoreForUid,
-} from './src/db/workspace.ts';
-import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
-import type { ClassBundle, RaporTemplateStore } from './src/types/nilai.ts';
 import { normalizeRaporTemplate } from './src/utils/raporTemplates.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -56,203 +42,12 @@ async function startServer() {
     res.json({
       ok: true,
       service: 'nilaibaik-api',
-      sqlConfigured: isSqlConfigured,
     });
-  });
-
-  const requireSqlConfigured: express.RequestHandler = (_req, res, next) => {
-    if (!isSqlConfigured) {
-      res.status(503).json({
-        error: 'Cloud SQL belum dikonfigurasi pada server.',
-        code: 'SQL_NOT_CONFIGURED',
-      });
-      return;
-    }
-    next();
-  };
-
-  // --- Cloud SQL PostgreSQL Class & User Sync Routes ---
-
-  app.get('/api/classes', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const email = req.user!.email ?? '';
-      const displayName = typeof req.user!.name === 'string' ? req.user!.name : '';
-      const photoUrl = typeof req.user!.picture === 'string' ? req.user!.picture : '';
-
-      const dbUser = await getOrCreateUser(uid, email, displayName, photoUrl);
-      const classRows = await getClassesForUid(uid);
-
-      res.json({
-        user: {
-          id: dbUser.id,
-          uid: dbUser.uid,
-          email: dbUser.email,
-          displayName: dbUser.displayName,
-        },
-        classes: classRows,
-      });
-    } catch (error) {
-      console.error('GET /api/classes error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Gagal memuat data kelas.';
-      res.status(500).json({ error: message });
-    }
-  });
-
-  app.post('/api/classes/sync', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const email = req.user!.email ?? '';
-      const displayName = typeof req.user!.name === 'string' ? req.user!.name : '';
-      const photoUrl = typeof req.user!.picture === 'string' ? req.user!.picture : '';
-
-      const body = req.body as {
-        bundle?: ClassBundle;
-        bundles?: ClassBundle[];
-      };
-
-      const list: ClassBundle[] = Array.isArray(body.bundles)
-        ? body.bundles
-        : body.bundle
-        ? [body.bundle]
-        : [];
-
-      if (list.length === 0) {
-        res.status(400).json({ error: 'Data kelas tidak ditemukan pada permintaan.' });
-        return;
-      }
-
-      const dbUser = await getOrCreateUser(uid, email, displayName, photoUrl);
-      for (const b of list) {
-        if (!b?.meta?.id) continue;
-        await upsertClassForUid(dbUser.id, b);
-      }
-
-      res.json({ ok: true, syncedCount: list.length });
-    } catch (error) {
-      console.error('POST /api/classes/sync error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Gagal menyinkronkan data kelas.';
-      res.status(500).json({ error: message });
-    }
-  });
-
-  app.delete('/api/classes/:clientId', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const clientId = String(req.params.clientId || '').trim();
-      if (!clientId) {
-        res.status(400).json({ error: 'ID kelas tidak valid.' });
-        return;
-      }
-      await deleteClassForUid(uid, clientId);
-      res.json({ ok: true });
-    } catch (error) {
-      console.error('DELETE /api/classes/:clientId error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Gagal menghapus kelas.';
-      res.status(500).json({ error: message });
-    }
-  });
-
-  // --- Assistant Chat History (Cloud SQL) ---
-
-  app.get('/api/assistant/history', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const classId = String(req.query.classId || '').trim();
-      if (!classId) {
-        res.status(400).json({ error: 'Parameter classId wajib diisi.' });
-        return;
-      }
-      const messages = await getChatMessagesForUid(uid, classId);
-      res.json({ messages });
-    } catch (error) {
-      console.error('GET /api/assistant/history error:', error);
-      res.status(500).json({ error: 'Gagal memuat riwayat percakapan.' });
-    }
-  });
-
-  app.delete('/api/assistant/history', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const classId = String(req.query.classId || '').trim();
-      if (!classId) {
-        res.status(400).json({ error: 'Parameter classId wajib diisi.' });
-        return;
-      }
-      await clearChatMessagesForUid(uid, classId);
-      res.json({ ok: true });
-    } catch (error) {
-      console.error('DELETE /api/assistant/history error:', error);
-      res.status(500).json({ error: 'Gagal menghapus riwayat percakapan.' });
-    }
-  });
-
-  // --- Cloud SQL Rapor Templates Sync ---
-
-  app.get('/api/templates', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const email = req.user!.email ?? '';
-      const displayName = typeof req.user!.name === 'string' ? req.user!.name : '';
-      const photoUrl = typeof req.user!.picture === 'string' ? req.user!.picture : '';
-
-      await getOrCreateUser(uid, email, displayName, photoUrl);
-      const store = await getRaporTemplateStoreForUid(uid);
-      res.json({ store });
-    } catch (error) {
-      console.error('GET /api/templates error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Gagal memuat template rapor.';
-      res.status(500).json({ error: message });
-    }
-  });
-
-  app.post('/api/templates/sync', requireSqlConfigured, requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const email = req.user!.email ?? '';
-      const displayName = typeof req.user!.name === 'string' ? req.user!.name : '';
-      const photoUrl = typeof req.user!.picture === 'string' ? req.user!.picture : '';
-
-      const body = req.body as { store?: RaporTemplateStore };
-      if (!body.store) {
-        res.status(400).json({ error: 'Data template rapor tidak ditemukan.' });
-        return;
-      }
-
-      const sanitized: RaporTemplateStore = {
-        activeTemplateId:
-          typeof body.store.activeTemplateId === 'string' &&
-          body.store.activeTemplateId.trim()
-            ? body.store.activeTemplateId.trim()
-            : 'builtin_km_resmi_2hal',
-        customTemplates: Array.isArray(body.store.customTemplates)
-          ? body.store.customTemplates.map((t) =>
-              normalizeRaporTemplate(
-                t as unknown as Record<string, unknown>,
-                t.name || 'Template Rapor'
-              )
-            )
-          : [],
-      };
-
-      const dbUser = await getOrCreateUser(uid, email, displayName, photoUrl);
-      await upsertRaporTemplateStoreForUid(dbUser.id, sanitized);
-      res.json({ ok: true, count: sanitized.customTemplates.length });
-    } catch (error) {
-      console.error('POST /api/templates/sync error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Gagal menyinkronkan template rapor.';
-      res.status(500).json({ error: message });
-    }
   });
 
   // --- Gemini AI Multi-Turn Teacher Assistant ---
 
-  app.post('/api/gemini/chat', optionalAuth, async (req: AuthRequest, res) => {
+  app.post('/api/gemini/chat', async (req, res) => {
     try {
       const body = req.body as {
         message?: string;
@@ -332,27 +127,6 @@ async function startServer() {
         return;
       }
 
-      // Persist turn to Cloud SQL if configured and user is authenticated
-      if (isSqlConfigured && req.user && body.classId) {
-        try {
-          const dbUser = await getOrCreateUser(
-            req.user.uid,
-            req.user.email ?? '',
-            typeof req.user.name === 'string' ? req.user.name : '',
-            typeof req.user.picture === 'string' ? req.user.picture : ''
-          );
-          await appendChatTurnForUid(
-            dbUser.id,
-            body.classId,
-            userMessage,
-            replyText,
-            selectedModel
-          );
-        } catch (persistErr) {
-          console.warn('Non-fatal chat persist warning:', persistErr);
-        }
-      }
-
       res.json({
         reply: replyText,
         model: selectedModel,
@@ -365,7 +139,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/gemini/generate-tool', optionalAuth, async (req: AuthRequest, res) => {
+  app.post('/api/gemini/generate-tool', async (req, res) => {
     try {
       const body = req.body as {
         task?: 'kisi_soal' | 'homeroom_note' | 'erapor_polish';
@@ -416,7 +190,7 @@ async function startServer() {
   });
 
   // --- Gemini AI Batch Generation (1 Class e-Rapor Descriptions or Homeroom Notes) ---
-  app.post('/api/gemini/batch-generate', optionalAuth, async (req: AuthRequest, res) => {
+  app.post('/api/gemini/batch-generate', async (req, res) => {
     try {
       const body = req.body as {
         task?: 'erapor_batch' | 'homeroom_batch';
@@ -531,7 +305,7 @@ async function startServer() {
     'image/webp',
   ]);
 
-  app.post('/api/gemini/ocr-rapor-template', optionalAuth, async (req: AuthRequest, res) => {
+  app.post('/api/gemini/ocr-rapor-template', async (req, res) => {
     try {
       const body = req.body as {
         fileBase64?: string;

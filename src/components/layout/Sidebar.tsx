@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   Plus,
   Settings,
+  ShieldCheck,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
@@ -24,13 +25,14 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import type { AppModuleId, ClassBundle, Phase } from '../../types/nilai';
+import type { AppModuleId, ClassBundle, Phase, UserRole } from '../../types/nilai';
 
 export const NAV_MODULES: {
   id: AppModuleId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
+  { id: 'admin', label: 'Portal Admin', icon: ShieldCheck },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'students', label: 'Data Siswa', icon: Users },
   { id: 'subjects', label: 'Mata Pelajaran', icon: BookOpen },
@@ -84,6 +86,7 @@ const SIDEBAR_COLLAPSED_KEY = 'nilaibaik_sidebar_collapsed';
 const SIDEBAR_AI_DISMISSED_KEY = 'nilaibaik_sidebar_ai_dismissed';
 
 interface SidebarProps {
+  userRole: UserRole;
   activeModule: AppModuleId;
   onSelectModule: (id: AppModuleId) => void;
   classes: ClassBundle[];
@@ -98,6 +101,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  userRole,
   activeModule,
   onSelectModule,
   classes,
@@ -110,6 +114,7 @@ export function Sidebar({
   onCloseMobile,
   activeTimerBadge,
 }: SidebarProps) {
+  const isAdmin = userRole === 'admin';
   const [showNewClassModal, setShowNewClassModal] = useState(false);
   const [newClassName, setNewClassName] = useState('');
   const [newClassPhase, setNewClassPhase] = useState<Phase>('Fase C');
@@ -218,6 +223,36 @@ export function Sidebar({
         )}
       </div>
 
+      {/* Admin Portal Quick Switcher (Admin Only) */}
+      {isAdmin && (
+        <div className={`pt-3 pb-1 border-b border-slate-100 dark:border-slate-800 ${compact ? 'px-2.5 flex justify-center' : 'px-3.5 pb-3'}`}>
+          <button
+            type="button"
+            onClick={() => {
+              onSelectModule('admin');
+              onCloseMobile();
+            }}
+            aria-current={activeModule === 'admin' ? 'page' : undefined}
+            title={compact ? 'Portal Admin Sekolah' : undefined}
+            aria-label={compact ? 'Portal Admin Sekolah' : undefined}
+            className={`w-full flex items-center rounded-xl text-[13px] font-bold transition-colors ${
+              compact ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2.5 text-left'
+            } ${
+              activeModule === 'admin'
+                ? 'bg-[#0F172A] dark:bg-blue-600 text-white shadow-sm'
+                : 'bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50'
+            }`}
+          >
+            <ShieldCheck
+              className={`w-4 h-4 shrink-0 ${
+                activeModule === 'admin' ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            />
+            {!compact && <span className="truncate">Portal Admin</span>}
+          </button>
+        </div>
+      )}
+
       {/* Multi-Class Switcher */}
       {compact ? (
         <div className="px-2.5 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-col items-center gap-2">
@@ -230,15 +265,17 @@ export function Sidebar({
           >
             <GraduationCap className="w-5 h-5" />
           </button>
-          <button
-            type="button"
-            onClick={() => setShowNewClassModal(true)}
-            title="Tambah Kelas Baru"
-            aria-label="Tambah Kelas Baru"
-            className="w-11 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50/70 dark:hover:bg-blue-950/40 flex items-center justify-center transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowNewClassModal(true)}
+              title="Tambah Kelas Baru"
+              aria-label="Tambah Kelas Baru"
+              className="w-11 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50/70 dark:hover:bg-blue-950/40 flex items-center justify-center transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          )}
         </div>
       ) : (
         <div className="px-3.5 py-3 border-b border-slate-100 dark:border-slate-800">
@@ -248,53 +285,71 @@ export function Sidebar({
                 htmlFor="sidebar-class-select"
                 className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider"
               >
-                Rombel Aktif
+                {isAdmin ? 'Rombel Aktif' : 'Kelas Diampu'}
               </label>
-              <button
-                type="button"
-                onClick={() => setShowNewClassModal(true)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Kelas Baru
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowNewClassModal(true)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Kelas Baru
+                </button>
+              )}
             </div>
 
             <select
               id="sidebar-class-select"
               value={activeClassId}
-              onChange={(e) => onSelectClass(e.target.value)}
-              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              disabled={classes.length === 0}
+              onChange={(e) => {
+                onSelectClass(e.target.value);
+                if (activeModule === 'admin') {
+                  onSelectModule('dashboard');
+                }
+              }}
+              className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              {classes.map((c) => (
-                <option key={c.meta.id} value={c.meta.id}>
-                  {c.meta.name} · {c.meta.phase}
+              {classes.length === 0 ? (
+                <option value="">
+                  {isAdmin ? 'Belum ada rombel' : 'Belum ada kelas ditugaskan'}
                 </option>
-              ))}
+              ) : (
+                classes.map((c) => (
+                  <option key={c.meta.id} value={c.meta.id}>
+                    {c.meta.name} · {c.meta.phase}
+                  </option>
+                ))
+              )}
             </select>
 
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onRequestCloneClass();
-                  onCloseMobile();
-                }}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-blue-200/80 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/50 text-[11px] font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/80 transition-colors whitespace-nowrap"
-                title="Salin rombel ke semester berikutnya atau naik kelas otomatis"
-              >
-                <CopyPlus className="w-3.5 h-3.5 shrink-0" />
-                Naik Kelas
-              </button>
-              <button
-                type="button"
-                onClick={onRequestClearClass}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800/70 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors whitespace-nowrap"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                Kosongkan
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={classes.length === 0}
+                  onClick={() => {
+                    onRequestCloneClass();
+                    onCloseMobile();
+                  }}
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl border border-blue-200/80 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/50 text-[11px] font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/80 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                  title="Salin rombel ke semester berikutnya atau naik kelas otomatis"
+                >
+                  <CopyPlus className="w-3.5 h-3.5 shrink-0" />
+                  Naik Kelas
+                </button>
+                <button
+                  type="button"
+                  disabled={classes.length === 0}
+                  onClick={onRequestClearClass}
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-800/70 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  Kosongkan
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -371,7 +426,7 @@ export function Sidebar({
       </nav>
 
       {/* Bottom Dismissible AI Assistant Bento Promo Card */}
-      {!compact && !aiCardDismissed && (
+      {!compact && !aiCardDismissed && classes.length > 0 && (
         <div className="px-3 pb-3 pt-1 shrink-0">
           <div
             role="button"
@@ -479,8 +534,8 @@ export function Sidebar({
         </div>
       )}
 
-      {/* Create New Class Modal */}
-      {showNewClassModal && (
+      {/* Create New Class Modal (Admin Only) */}
+      {isAdmin && showNewClassModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] no-print"
           role="dialog"

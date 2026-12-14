@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
-  CheckCircle2,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -45,7 +44,7 @@ import { RaporTemplateRenderer } from './RaporTemplateRenderer';
 interface ReportsViewProps {
   activeClass: ClassBundle;
   userEmail?: string | null;
-  isSignedIn?: boolean;
+  canUseGoogleWorkspace?: boolean;
   templateStore: RaporTemplateStore;
   onUpdateTemplateStore: (
     updater: (prev: RaporTemplateStore) => RaporTemplateStore
@@ -58,7 +57,7 @@ interface ReportsViewProps {
 export function ReportsView({
   activeClass,
   userEmail,
-  isSignedIn = false,
+  canUseGoogleWorkspace = false,
   templateStore,
   onUpdateTemplateStore,
   onApplyClassBundle,
@@ -324,14 +323,16 @@ export function ReportsView({
               Unduh Excel (.xlsx)
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowSheetsConfirm(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs sm:text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-950/70 whitespace-nowrap shrink-0"
-            >
-              <Table className="w-4 h-4" />
-              Backup Google Sheets
-            </button>
+            {canUseGoogleWorkspace && (
+              <button
+                type="button"
+                onClick={() => setShowSheetsConfirm(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs sm:text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-950/70 whitespace-nowrap shrink-0"
+              >
+                <Table className="w-4 h-4" />
+                Backup Google Sheets
+              </button>
+            )}
 
             <button
               type="button"
@@ -437,12 +438,6 @@ export function ReportsView({
                   </option>
                 ))}
               </select>
-              {isSignedIn && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Tersinkron Cloud
-                </span>
-              )}
               <button
                 type="button"
                 onClick={() => setShowTemplateModal(true)}
@@ -555,10 +550,10 @@ export function ReportsView({
                         );
                       })}
                       <td className="px-3 py-2.5 text-center font-mono font-semibold text-slate-800 dark:text-slate-200 bg-blue-50/20 dark:bg-blue-950/20 tabular-nums">
-                        {row.count > 0 ? row.total.toFixed(1) : '–'}
+                        {row.count > 0 ? formatScoreDisplay(row.total, rounding) : '–'}
                       </td>
                       <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-800 dark:text-blue-300 bg-blue-50/20 dark:bg-blue-950/20 tabular-nums">
-                        {row.count > 0 ? row.avg.toFixed(1) : '–'}
+                        {row.count > 0 ? row.avg.toFixed(2) : '–'}
                       </td>
                       <td className="px-3 py-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 bg-blue-50/20 dark:bg-blue-950/20 tabular-nums">
                         {rank ? `#${rank}` : '–'}
