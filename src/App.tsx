@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   FileSpreadsheet,
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { LoginView } from './components/auth/LoginView';
+import { RolePortalView } from './components/auth/RolePortalView';
 import { ConfirmDialog } from './components/common/ConfirmDialog';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ToastContainer, type ToastItem } from './components/common/Toast';
@@ -38,6 +39,7 @@ import {
   createEmptyClassBundle,
   stripSampleClasses,
 } from './data/seedData';
+import { useAutoDriveBackup } from './hooks/useAutoDriveBackup';
 import { useClassroomTimers } from './hooks/useClassroomTimers';
 import { useTheme } from './hooks/useTheme';
 import {
@@ -47,19 +49,23 @@ import {
   clearWorkspaceAccessToken,
   connectGoogleWorkspaceForAdmin,
   createFirestoreSyncCache,
+  ENABLE_CLOUD_FIREBASE_SYNC,
   getWorkspaceAccessToken,
+  getWorkspaceAccountEmail,
   loadWorkspaceFromFirestore,
   sendAdminPasswordReset,
   signInAdminWithIdentifierPassword,
   signInTeacherWithUsernamePassword,
   signOutGoogle,
   subscribeAuth,
+  subscribeWorkspaceTokenChanges,
   syncWorkspaceToFirestore,
   type AuthenticatedSession,
   type FirestoreSyncCache,
 } from './services/firebase';
 import {
   listDriveSpreadsheets,
+  readAndParseGoogleSheet,
   readAndRestoreAllClassesGoogleSheet,
   type DriveFileInfo,
 } from './services/googleWorkspace';
@@ -296,6 +302,46 @@ interface LocalAdminCache {
   raporTemplates: RaporTemplateStore;
 }
 
+interface LocalRoleSession {
+  role: 'admin' | 'teacher';
+  selectedClassId: string | null;
+}
+
+const LOCAL_ROLE_SESSION_KEY = 'nilaibaik_local_role_session_v1';
+
+function loadStoredLocalRoleSession(): LocalRoleSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(LOCAL_ROLE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalRoleSession>;
+    if (parsed.role === 'admin') {
+      return { role: 'admin', selectedClassId: null };
+    }
+    if (
+      parsed.role === 'teacher' &&
+      typeof parsed.selectedClassId === 'string' &&
+      parsed.selectedClassId.trim()
+    ) {
+      return { role: 'teacher', selectedClassId: parsed.selectedClassId };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredLocalRoleSession(next: LocalRoleSession | null): void {
+  try {
+    if (!next) {
+      window.sessionStorage.removeItem(LOCAL_ROLE_SESSION_KEY);
+    } else {
+      window.sessionStorage.setItem(LOCAL_ROLE_SESSION_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 function NilaiBaikWorkspace() {
   const [classes, setClasses] = useState<ClassBundle[]>([]);
   const [activeClassId, setActiveClassId] = useState<string>('');
@@ -309,16 +355,28 @@ function NilaiBaikWorkspace() {
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Dual-Role Authentication & Cloud Sync State
-  const [authReady, setAuthReady] = useState(false);
+  // Local passwordless role session + optional Google Workspace Drive/Sheets connection
+  const [localRoleSession, setLocalRoleSession] = useState<LocalRoleSession | null>(() =>
+    ENABLE_CLOUD_FIREBASE_SYNC ? null : loadStoredLocalRoleSession()
+  );
+  const [workspaceAuthState, setWorkspaceAuthState] = useState<{
+    hasWorkspaceToken: boolean;
+    workspaceEmail: string | null;
+  }>(() => ({
+    hasWorkspaceToken: Boolean(getWorkspaceAccessToken()),
+    workspaceEmail: null,
+  }));
+
+  // Archived Dual-Role Firebase Authentication & Cloud Sync State (active only when ENABLE_CLOUD_FIREBASE_SYNC === true)
+  const [authReady, setAuthReady] = useState(!ENABLE_CLOUD_FIREBASE_SYNC);
   const [session, setSession] = useState<AuthenticatedSession | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authBusyRole, setAuthBusyRole] = useState<'admin' | 'teacher' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [bootstrapCodeRequired, setBootstrapCodeRequired] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<
-    'idle' | 'syncing' | 'synced' | 'error'
-  >('idle');
+    'idle' | 'local' | 'syncing' | 'synced' | 'error'
+  >(ENABLE_CLOUD_FIREBASE_SYNC ? 'idle' : 'local');
   const [isLoadingCloudWorkspace, setIsLoadingCloudWorkspace] = useState(false);
   const syncCacheRef = useRef<FirestoreSyncCache>(createFirestoreSyncCache());
   const cloudLoadedUidRef = useRef<string | null>(null);
@@ -382,12 +440,34 @@ function NilaiBaikWorkspace() {
     ? formatCountdownMs(timers.countdownRemainingMs).formatted
     : null;
 
-  // Check whether optional server ADMIN_BOOTSTRAP_CODE is configured
+  // Check whether optional server ADMIN_BOOTSTRAP_CODE is configured (only when cloud auth is active)
   useEffect(() => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) return;
     void checkAdminBootstrapStatus().then(setBootstrapCodeRequired);
   }, []);
 
-  // Boot: load IndexedDB local Admin cache & strip any residual sample class
+  // Keep in-memory Google Workspace OAuth token status synchronized (expiry / 401 reset)
+  useEffect(() => {
+    return subscribeWorkspaceTokenChanges(() => {
+      const token = getWorkspaceAccessToken();
+      const email = getWorkspaceAccountEmail();
+      setWorkspaceAuthState({
+        hasWorkspaceToken: Boolean(token),
+        workspaceEmail: email,
+      });
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              hasWorkspaceToken: Boolean(token),
+              workspaceEmail: email,
+            }
+          : prev
+      );
+    });
+  }, []);
+
+  // Boot: load IndexedDB local workspace & strip any residual sample class
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -419,35 +499,76 @@ function NilaiBaikWorkspace() {
         const validActive = cleaned.some((c) => c.meta.id === saved.activeClassId)
           ? saved.activeClassId
           : cleaned[0]?.meta.id ?? '';
+        const savedTeachers = Array.isArray(saved.teacherAccounts)
+          ? saved.teacherAccounts
+          : [];
+        const savedIdentity =
+          saved.globalSchoolIdentity ??
+          cleaned[0]?.meta.schoolIdentity ??
+          createDefaultSchoolIdentity();
+
         localAdminCacheRef.current = {
           classes: cleaned,
           activeClassId: validActive,
-          teacherAccounts: Array.isArray(saved.teacherAccounts)
-            ? saved.teacherAccounts
-            : [],
-          globalSchoolIdentity:
-            saved.globalSchoolIdentity ??
-            cleaned[0]?.meta.schoolIdentity ??
-            createDefaultSchoolIdentity(),
+          teacherAccounts: savedTeachers,
+          globalSchoolIdentity: savedIdentity,
           raporTemplates: parsedTemplates,
         };
+
+        if (!ENABLE_CLOUD_FIREBASE_SYNC) {
+          setClasses(cleaned);
+          setActiveClassId(validActive);
+          setTeacherAccounts(savedTeachers);
+          setGlobalSchoolIdentity(savedIdentity);
+
+          const storedRole = loadStoredLocalRoleSession();
+          if (storedRole?.role === 'teacher') {
+            if (cleaned.some((c) => c.meta.id === storedRole.selectedClassId)) {
+              setLocalRoleSession(storedRole);
+              setActiveClassId(storedRole.selectedClassId ?? validActive);
+              setActiveModule('dashboard');
+            } else {
+              saveStoredLocalRoleSession(null);
+              setLocalRoleSession(null);
+            }
+          } else if (storedRole?.role === 'admin') {
+            setLocalRoleSession(storedRole);
+            setActiveModule('admin');
+          }
+        }
+
         if (removedSample) {
           await saveWorkspaceToIndexedDB({
             activeClassId: validActive,
             classes: cleaned,
             initialized: true,
-            teacherAccounts: localAdminCacheRef.current.teacherAccounts,
-            globalSchoolIdentity: localAdminCacheRef.current.globalSchoolIdentity,
+            teacherAccounts: savedTeachers,
+            globalSchoolIdentity: savedIdentity,
           });
         }
       } else {
+        const emptyIdentity = createDefaultSchoolIdentity();
         localAdminCacheRef.current = {
           classes: [],
           activeClassId: '',
           teacherAccounts: [],
-          globalSchoolIdentity: createDefaultSchoolIdentity(),
+          globalSchoolIdentity: emptyIdentity,
           raporTemplates: parsedTemplates,
         };
+        if (!ENABLE_CLOUD_FIREBASE_SYNC) {
+          setClasses([]);
+          setActiveClassId('');
+          setTeacherAccounts([]);
+          setGlobalSchoolIdentity(emptyIdentity);
+          const storedRole = loadStoredLocalRoleSession();
+          if (storedRole?.role === 'admin') {
+            setLocalRoleSession(storedRole);
+            setActiveModule('admin');
+          } else if (storedRole) {
+            saveStoredLocalRoleSession(null);
+            setLocalRoleSession(null);
+          }
+        }
       }
 
       setRaporTemplates(parsedTemplates);
@@ -459,8 +580,12 @@ function NilaiBaikWorkspace() {
     };
   }, []);
 
-  // Subscribe to Firebase Auth changes (Admin & Registered Teachers)
+  // Subscribe to Firebase Auth changes (archived/paused when ENABLE_CLOUD_FIREBASE_SYNC === false)
   useEffect(() => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) {
+      setAuthReady(true);
+      return;
+    }
     const unsubscribe = subscribeAuth((nextSession, rejectedMessage) => {
       if (rejectedMessage) {
         setAuthError(rejectedMessage);
@@ -483,8 +608,9 @@ function NilaiBaikWorkspace() {
     return unsubscribe;
   }, [notify]);
 
-  // Load workspace from Firestore once authenticated session & local cache are ready
+  // Load workspace from Firestore once authenticated session & local cache are ready (paused when ENABLE_CLOUD_FIREBASE_SYNC === false)
   useEffect(() => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) return;
     if (!session || !isLoaded || !templatesLoaded) return;
     if (cloudLoadedUidRef.current === session.user.uid) return;
 
@@ -631,8 +757,40 @@ function NilaiBaikWorkspace() {
     };
   }, [session, isLoaded, templatesLoaded, notify]);
 
-  // Keep Admin IndexedDB cache synchronized (never overwrite Admin cache during Teacher sessions)
+  // Local-first IndexedDB persistence for BOTH Admin & Teacher edits (preserves all sibling classes)
   useEffect(() => {
+    if (ENABLE_CLOUD_FIREBASE_SYNC) return;
+    if (!isLoaded || !templatesLoaded) return;
+
+    localAdminCacheRef.current = {
+      classes,
+      activeClassId,
+      teacherAccounts,
+      globalSchoolIdentity,
+      raporTemplates,
+    };
+
+    void saveWorkspaceToIndexedDB({
+      activeClassId,
+      classes,
+      initialized: true,
+      teacherAccounts,
+      globalSchoolIdentity,
+    });
+    void saveRaporTemplateStore(raporTemplates);
+  }, [
+    isLoaded,
+    templatesLoaded,
+    classes,
+    activeClassId,
+    teacherAccounts,
+    globalSchoolIdentity,
+    raporTemplates,
+  ]);
+
+  // Keep Admin IndexedDB cache synchronized when cloud mode is enabled
+  useEffect(() => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) return;
     if (!session || session.role !== 'admin') return;
     if (!isLoaded || !templatesLoaded) return;
     if (cloudLoadedUidRef.current !== session.user.uid) return;
@@ -664,8 +822,9 @@ function NilaiBaikWorkspace() {
     raporTemplates,
   ]);
 
-  // Debounced background sync to Firestore for both Admin and assigned Teachers
+  // Debounced background sync to Firestore (only when ENABLE_CLOUD_FIREBASE_SYNC === true)
   useEffect(() => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) return;
     if (!session || !isLoaded || !templatesLoaded) return;
     if (cloudLoadedUidRef.current !== session.user.uid) return;
 
@@ -702,15 +861,28 @@ function NilaiBaikWorkspace() {
     globalSchoolIdentity,
   ]);
 
+  const effectiveRole: 'admin' | 'teacher' | null = ENABLE_CLOUD_FIREBASE_SYNC
+    ? session?.role ?? null
+    : localRoleSession?.role ?? null;
+
   // Prevent teachers from landing on Admin Portal
   useEffect(() => {
-    if (session?.role === 'teacher' && activeModule === 'admin') {
+    if (effectiveRole === 'teacher' && activeModule === 'admin') {
       setActiveModule('dashboard');
     }
-  }, [session, activeModule]);
+  }, [effectiveRole, activeModule]);
+
+  const visibleClasses =
+    !ENABLE_CLOUD_FIREBASE_SYNC &&
+    localRoleSession?.role === 'teacher' &&
+    localRoleSession.selectedClassId
+      ? classes.filter((c) => c.meta.id === localRoleSession.selectedClassId)
+      : classes;
 
   const activeClass =
-    classes.find((c) => c.meta.id === activeClassId) ?? classes[0] ?? null;
+    visibleClasses.find((c) => c.meta.id === activeClassId) ??
+    visibleClasses[0] ??
+    null;
   const resolvedActiveClassId = activeClass?.meta.id ?? activeClassId;
 
   const updateActiveClass = useCallback(
@@ -874,6 +1046,10 @@ function NilaiBaikWorkspace() {
     setAuthBusyRole('admin');
     try {
       const { googleEmail, accessToken } = await connectGoogleWorkspaceForAdmin();
+      setWorkspaceAuthState({
+        hasWorkspaceToken: Boolean(accessToken),
+        workspaceEmail: googleEmail,
+      });
       setSession((prev) =>
         prev
           ? {
@@ -908,6 +1084,10 @@ function NilaiBaikWorkspace() {
 
   const handleDisconnectGoogleWorkspace = useCallback(() => {
     clearWorkspaceAccessToken();
+    setWorkspaceAuthState({
+      hasWorkspaceToken: false,
+      workspaceEmail: null,
+    });
     setSession((prev) =>
       prev
         ? {
@@ -920,7 +1100,144 @@ function NilaiBaikWorkspace() {
     notify('info', 'Koneksi Google Drive & Sheets diputuskan.');
   }, [notify]);
 
+  const isAdminWorkspace = effectiveRole === 'admin';
+  const hasEnteredWorkspace = ENABLE_CLOUD_FIREBASE_SYNC
+    ? Boolean(session)
+    : Boolean(localRoleSession);
+  const autoBackupScopeKey =
+    !hasEnteredWorkspace || !isLoaded || !templatesLoaded
+      ? null
+      : isAdminWorkspace
+      ? 'admin'
+      : resolvedActiveClassId
+      ? `class_${resolvedActiveClassId}`
+      : null;
+
+  const autoBackupPayload = useMemo<WorkspaceBackupPayload | null>(() => {
+    if (!autoBackupScopeKey) return null;
+    if (isAdminWorkspace) {
+      if (classes.length === 0) return null;
+      return {
+        version: 2,
+        exportedAt: '',
+        activeClassId: resolvedActiveClassId,
+        classes,
+        raporTemplates,
+        teacherAccounts,
+        globalSchoolIdentity,
+      };
+    }
+    if (!activeClass) return null;
+    return {
+      version: 2,
+      exportedAt: '',
+      activeClassId: activeClass.meta.id,
+      classes: [activeClass],
+      raporTemplates,
+    };
+  }, [
+    autoBackupScopeKey,
+    isAdminWorkspace,
+    classes,
+    resolvedActiveClassId,
+    raporTemplates,
+    teacherAccounts,
+    globalSchoolIdentity,
+    activeClass,
+  ]);
+
+  const resolvedHasWorkspaceTokenForHook = ENABLE_CLOUD_FIREBASE_SYNC
+    ? Boolean(session?.hasWorkspaceToken)
+    : workspaceAuthState.hasWorkspaceToken;
+
+  const autoBackup = useAutoDriveBackup({
+    scopeKey: autoBackupScopeKey,
+    isAdmin: isAdminWorkspace,
+    activeClass,
+    payload: autoBackupPayload,
+    hasWorkspaceToken: resolvedHasWorkspaceTokenForHook,
+    onRequestGoogleSignIn: handleSignInWorkspace,
+    onNotify: notify,
+  });
+
+  const handleEnterAsTeacherClass = useCallback(
+    (classId: string) => {
+      const found = classes.find((c) => c.meta.id === classId);
+      if (!found) {
+        notify('error', 'Kelas tidak ditemukan di penyimpanan perangkat.');
+        return;
+      }
+      const nextRole: LocalRoleSession = {
+        role: 'teacher',
+        selectedClassId: found.meta.id,
+      };
+      saveStoredLocalRoleSession(nextRole);
+      setLocalRoleSession(nextRole);
+      setActiveClassId(found.meta.id);
+      setActiveModule('dashboard');
+      notify('success', `Masuk sebagai Guru Kelas ${found.meta.name}.`);
+    },
+    [classes, notify]
+  );
+
+  const handleCreateClassFromPortal = useCallback(
+    (params: { name: string; phase: Phase; teacherName?: string; schoolName?: string }) => {
+      const baseIdentity =
+        globalSchoolIdentity.schoolName
+          ? globalSchoolIdentity
+          : createDefaultSchoolIdentity();
+
+      const newBundle = createEmptyClassBundle({
+        name: params.name,
+        phase: params.phase,
+        schoolName: params.schoolName || baseIdentity.schoolName,
+      });
+      newBundle.meta.schoolIdentity = {
+        ...baseIdentity,
+        schoolName: params.schoolName || baseIdentity.schoolName,
+      };
+      if (params.teacherName) {
+        newBundle.meta.classIdentity = {
+          ...newBundle.meta.classIdentity,
+          teacherName: params.teacherName,
+        };
+      }
+
+      setClasses((prev) =>
+        syncAssignedTeachersAcrossClasses([...prev, newBundle], teacherAccounts)
+      );
+      const nextRole: LocalRoleSession = {
+        role: 'teacher',
+        selectedClassId: newBundle.meta.id,
+      };
+      saveStoredLocalRoleSession(nextRole);
+      setLocalRoleSession(nextRole);
+      setActiveClassId(newBundle.meta.id);
+      setActiveModule('students');
+      notify('success', `Kelas "${params.name}" berhasil dibuat & dibuka.`);
+    },
+    [globalSchoolIdentity, teacherAccounts, notify]
+  );
+
+  const handleEnterAsAdmin = useCallback(() => {
+    const nextRole: LocalRoleSession = {
+      role: 'admin',
+      selectedClassId: null,
+    };
+    saveStoredLocalRoleSession(nextRole);
+    setLocalRoleSession(nextRole);
+    setActiveModule('admin');
+    notify('success', 'Masuk sebagai Admin Sekolah.');
+  }, [notify]);
+
   const handleSignOut = async () => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) {
+      saveStoredLocalRoleSession(null);
+      setLocalRoleSession(null);
+      setActiveModule('dashboard');
+      notify('info', 'Kembali ke halaman pilih peran NILAIBAIK.');
+      return;
+    }
     await signOutGoogle();
     syncCacheRef.current = createFirestoreSyncCache();
     cloudLoadedUidRef.current = null;
@@ -934,6 +1251,7 @@ function NilaiBaikWorkspace() {
   };
 
   const handleManualCloudSync = useCallback(async () => {
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) return;
     if (!session || session.role !== 'admin') {
       notify('error', 'Hanya Admin yang dapat memicu sinkronisasi penuh Cloud.');
       return;
@@ -978,7 +1296,7 @@ function NilaiBaikWorkspace() {
     phase: Phase,
     schoolNameOverride?: string
   ) => {
-    if (session?.role !== 'admin') return;
+    if (effectiveRole !== 'admin') return;
     const baseIdentity =
       globalSchoolIdentity.schoolName
         ? globalSchoolIdentity
@@ -1003,7 +1321,7 @@ function NilaiBaikWorkspace() {
   };
 
   const handleConfirmClearClass = () => {
-    if (!activeClass || session?.role !== 'admin') return;
+    if (!activeClass || effectiveRole !== 'admin') return;
     updateActiveClass((prev) => ({
       ...prev,
       students: [],
@@ -1015,7 +1333,7 @@ function NilaiBaikWorkspace() {
   };
 
   const handleConfirmDeleteClass = () => {
-    if (!activeClass || session?.role !== 'admin') return;
+    if (!activeClass || effectiveRole !== 'admin') return;
     const targetId = activeClass.meta.id;
     const targetName = activeClass.meta.name;
 
@@ -1030,7 +1348,7 @@ function NilaiBaikWorkspace() {
   };
 
   const handleConfirmCloneClass = (cloned: ClassBundle) => {
-    if (session?.role !== 'admin') return;
+    if (effectiveRole !== 'admin') return;
     setClasses((prev) =>
       syncAssignedTeachersAcrossClasses([...prev, cloned], teacherAccounts)
     );
@@ -1044,18 +1362,18 @@ function NilaiBaikWorkspace() {
 
   const handleSaveTeacherAccounts = useCallback(
     (nextAccounts: TeacherAccount[]) => {
-      if (session?.role !== 'admin') return;
+      if (effectiveRole !== 'admin') return;
       setTeacherAccounts(nextAccounts);
       setClasses((prevClasses) =>
         syncAssignedTeachersAcrossClasses(prevClasses, nextAccounts)
       );
     },
-    [session]
+    [effectiveRole]
   );
 
   const handleSaveGlobalSchoolIdentity = useCallback(
     (nextIdentity: SchoolIdentity, applyToAllClasses: boolean) => {
-      if (session?.role !== 'admin') return;
+      if (effectiveRole !== 'admin') return;
       setGlobalSchoolIdentity(nextIdentity);
       if (applyToAllClasses) {
         const nowIso = new Date().toISOString();
@@ -1077,7 +1395,7 @@ function NilaiBaikWorkspace() {
         notify('success', 'Identitas sekolah global disimpan.');
       }
     },
-    [session, notify]
+    [effectiveRole, notify]
   );
 
   const updateTemplateStore = useCallback(
@@ -1087,15 +1405,37 @@ function NilaiBaikWorkspace() {
     []
   );
 
-  const handleRestoreBackup = (payload: WorkspaceBackupPayload) => {
-    if (!Array.isArray(payload.classes) || payload.classes.length === 0) return;
+  const handleRestoreBackup = (payload: WorkspaceBackupPayload): boolean => {
+    if (!Array.isArray(payload.classes) || payload.classes.length === 0) return false;
     const sanitizedClasses = payload.classes
       .map((c) => normalizeRestoredClassBundle(c))
       .filter((c): c is ClassBundle => c !== null);
 
     if (sanitizedClasses.length === 0) {
       notify('error', 'Format data kelas pada file backup tidak valid.');
-      return;
+      return false;
+    }
+
+    // Teacher scoped restore: only update their active class without overwriting sibling classes
+    if (effectiveRole === 'teacher' && activeClass) {
+      const matched =
+        sanitizedClasses.find((c) => c.meta.id === activeClass.meta.id) ??
+        (sanitizedClasses.length === 1 ? sanitizedClasses[0] : null);
+      if (!matched) {
+        notify(
+          'error',
+          `File JSON berisi ${sanitizedClasses.length} kelas yang berbeda. Untuk memulihkan banyak kelas sekaligus, gunakan Portal Admin atau halaman depan.`
+        );
+        return false;
+      }
+      updateActiveClass(() => ({
+        ...matched,
+        meta: {
+          ...matched.meta,
+          id: activeClass.meta.id,
+        },
+      }));
+      return true;
     }
 
     const nextTeachers = Array.isArray(payload.teacherAccounts)
@@ -1130,12 +1470,32 @@ function NilaiBaikWorkspace() {
         customTemplates: normalizedCustom,
       });
     }
+    return true;
   };
 
-  const handleEmptyJsonRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleDownloadPortalJson = useCallback(() => {
+    const payload: WorkspaceBackupPayload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      activeClassId: activeClassId || classes[0]?.meta.id || '',
+      classes,
+      raporTemplates,
+      teacherAccounts,
+      globalSchoolIdentity,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `NILAIBAIK_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('success', `Backup JSON (${classes.length} kelas) berhasil diunduh.`);
+  }, [activeClassId, classes, raporTemplates, teacherAccounts, globalSchoolIdentity, notify]);
+
+  const handleImportPortalJsonFile = async (file: File) => {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as WorkspaceBackupPayload;
@@ -1143,11 +1503,19 @@ function NilaiBaikWorkspace() {
         notify('error', 'Format file JSON backup tidak valid atau kosong.');
         return;
       }
-      handleRestoreBackup(parsed);
-      notify('success', `Berhasil memulihkan ${parsed.classes.length} kelas dari JSON.`);
+      if (handleRestoreBackup(parsed)) {
+        notify('success', `Berhasil memulihkan ${parsed.classes.length} kelas dari JSON.`);
+      }
     } catch {
       notify('error', 'Gagal membaca file JSON backup.');
     }
+  };
+
+  const handleEmptyJsonRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await handleImportPortalJsonFile(file);
   };
 
   const handleLoadEmptyDriveSheets = async () => {
@@ -1161,7 +1529,7 @@ function NilaiBaikWorkspace() {
       const files = await listDriveSpreadsheets(token);
       setEmptyDriveSheets(files);
       if (files.length === 0) {
-        notify('info', 'Belum ada file Google Sheets NILAIBAIK di Google Drive Admin.');
+        notify('info', 'Belum ada file Google Sheets NILAIBAIK di Google Drive.');
       }
     } catch (err) {
       notify(
@@ -1181,23 +1549,58 @@ function NilaiBaikWorkspace() {
         token = await handleSignInWorkspace();
       }
       if (!token) return;
-      const { payload } = await readAndRestoreAllClassesGoogleSheet(
-        token,
-        sheet.id,
-        raporTemplates
-      );
-      if (!payload.classes || payload.classes.length === 0) {
-        notify(
-          'error',
-          `File "${sheet.name}" tidak memuat format database lengkap multi-kelas.`
+
+      let restoredMulti = false;
+      try {
+        const { payload } = await readAndRestoreAllClassesGoogleSheet(
+          token,
+          sheet.id,
+          raporTemplates
         );
-        return;
+        if (payload.classes && payload.classes.length > 0) {
+          handleRestoreBackup(payload);
+          restoredMulti = true;
+          notify(
+            'success',
+            `Berhasil memulihkan ${payload.classes.length} rombel dari Google Sheets "${sheet.name}".`
+          );
+        }
+      } catch {
+        // Fallback below to single-class CRUD spreadsheet parser
       }
-      handleRestoreBackup(payload);
-      notify(
-        'success',
-        `Berhasil memulihkan ${payload.classes.length} rombel dari Google Sheets "${sheet.name}".`
-      );
+
+      if (!restoredMulti) {
+        const seedBundle = createEmptyClassBundle({
+          name: sheet.name.replace(/^NILAIBAIK\s*-\s*/i, '').trim() || 'Kelas Dipulihkan',
+        });
+        const { diff } = await readAndParseGoogleSheet(token, sheet.id, seedBundle);
+        const restoredBundle = diff.updatedBundle;
+        const hasRecoveredData =
+          restoredBundle.students.length > 0 ||
+          restoredBundle.subjects.length > 0 ||
+          diff.schoolUpdated;
+
+        if (!hasRecoveredData) {
+          notify(
+            'error',
+            `File "${sheet.name}" tidak memuat format cadangan kelas NILAIBAIK yang valid.`
+          );
+          return;
+        }
+
+        setClasses((prev) => {
+          const filtered = prev.filter((c) => c.meta.id !== restoredBundle.meta.id);
+          return syncAssignedTeachersAcrossClasses(
+            [...filtered, restoredBundle],
+            teacherAccounts
+          );
+        });
+        setActiveClassId(restoredBundle.meta.id);
+        notify(
+          'success',
+          `Berhasil memulihkan kelas "${restoredBundle.meta.name}" dari Google Sheets "${sheet.name}".`
+        );
+      }
     } catch (err) {
       notify(
         'error',
@@ -1221,8 +1624,31 @@ function NilaiBaikWorkspace() {
     );
   }
 
-  // Gate entire workspace behind dedicated Login screen when not signed in
-  if (!session) {
+  // Gate workspace behind RolePortalView (passwordless) or LoginView (when ENABLE_CLOUD_FIREBASE_SYNC === true)
+  if (!ENABLE_CLOUD_FIREBASE_SYNC && !localRoleSession) {
+    return (
+      <>
+        <RolePortalView
+          classes={classes}
+          globalSchoolIdentity={globalSchoolIdentity}
+          theme={theme}
+          driveSheets={emptyDriveSheets}
+          isLoadingSheets={isLoadingEmptySheets}
+          onToggleTheme={toggleTheme}
+          onEnterAsTeacherClass={handleEnterAsTeacherClass}
+          onCreateClassAsTeacher={handleCreateClassFromPortal}
+          onEnterAsAdmin={handleEnterAsAdmin}
+          onDownloadAllJson={handleDownloadPortalJson}
+          onImportJsonFile={handleImportPortalJsonFile}
+          onLoadDriveSheets={handleLoadEmptyDriveSheets}
+          onRestoreFromDriveSheet={handleRestoreEmptyFromSheet}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  if (ENABLE_CLOUD_FIREBASE_SYNC && !session) {
     return (
       <>
         <LoginView
@@ -1242,7 +1668,12 @@ function NilaiBaikWorkspace() {
     );
   }
 
-  if (isLoadingCloudWorkspace && cloudLoadedUidRef.current === session.user.uid) {
+  if (
+    ENABLE_CLOUD_FIREBASE_SYNC &&
+    isLoadingCloudWorkspace &&
+    session &&
+    cloudLoadedUidRef.current === session.user.uid
+  ) {
     return (
       <div className="min-h-screen bg-[#F4F6FA] dark:bg-[#0B1120] flex items-center justify-center p-6">
         <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 shadow-xs px-8 py-7 text-center space-y-3">
@@ -1257,15 +1688,22 @@ function NilaiBaikWorkspace() {
     );
   }
 
-  const isAdmin = session.role === 'admin';
+  const isAdmin = effectiveRole === 'admin';
+  const activeRoleValue: 'admin' | 'teacher' = isAdmin ? 'admin' : 'teacher';
+  const resolvedWorkspaceEmail = ENABLE_CLOUD_FIREBASE_SYNC
+    ? session?.workspaceEmail ?? null
+    : workspaceAuthState.workspaceEmail;
+  const resolvedHasWorkspaceToken = ENABLE_CLOUD_FIREBASE_SYNC
+    ? Boolean(session?.hasWorkspaceToken)
+    : workspaceAuthState.hasWorkspaceToken || Boolean(getWorkspaceAccessToken());
 
   return (
     <div className="min-h-screen flex bg-[#F4F6FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       <Sidebar
-        userRole={session.role}
+        userRole={activeRoleValue}
         activeModule={activeModule}
         onSelectModule={setActiveModule}
-        classes={classes}
+        classes={visibleClasses}
         activeClassId={resolvedActiveClassId}
         onSelectClass={(id) => setActiveClassId(id)}
         onCreateClass={handleCreateClass}
@@ -1280,13 +1718,16 @@ function NilaiBaikWorkspace() {
         <TopBar
           activeModule={activeModule}
           activeClass={activeClass}
-          totalClassCount={classes.length}
-          user={session.user}
-          userRole={session.role}
-          username={session.username}
-          workspaceEmail={session.workspaceEmail}
-          teacherAccount={session.teacherAccount}
+          totalClassCount={visibleClasses.length}
+          user={session?.user ?? null}
+          userRole={activeRoleValue}
+          username={session?.username}
+          workspaceEmail={resolvedWorkspaceEmail}
+          teacherAccount={session?.teacherAccount ?? null}
           syncStatus={cloudSyncStatus}
+          isPasswordlessMode={!ENABLE_CLOUD_FIREBASE_SYNC}
+          hasWorkspaceToken={resolvedHasWorkspaceToken}
+          autoBackup={autoBackup}
           timers={timers}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -1298,7 +1739,7 @@ function NilaiBaikWorkspace() {
               meta: { ...prev.meta, reminders },
             }))
           }
-          onChangePassword={handleChangePassword}
+          onChangePassword={ENABLE_CLOUD_FIREBASE_SYNC ? handleChangePassword : undefined}
           onNotify={notify}
           onSignOut={() => void handleSignOut()}
         />
@@ -1311,11 +1752,13 @@ function NilaiBaikWorkspace() {
               teacherAccounts={teacherAccounts}
               globalSchoolIdentity={globalSchoolIdentity}
               raporTemplates={raporTemplates}
-              user={session.user}
-              adminUsername={session.username}
-              hasWorkspaceToken={session.hasWorkspaceToken}
-              workspaceEmail={session.workspaceEmail}
+              user={session?.user ?? null}
+              adminUsername={session?.username}
+              hasWorkspaceToken={resolvedHasWorkspaceToken}
+              workspaceEmail={resolvedWorkspaceEmail}
+              autoBackup={autoBackup}
               cloudSyncStatus={cloudSyncStatus}
+              isCloudSyncEnabled={ENABLE_CLOUD_FIREBASE_SYNC}
               theme={theme}
               onOpenClass={(classId, target = 'dashboard') => {
                 setActiveClassId(classId);
@@ -1330,7 +1773,7 @@ function NilaiBaikWorkspace() {
               onRestoreBackup={handleRestoreBackup}
               onRequestGoogleSignIn={handleSignInWorkspace}
               onDisconnectGoogleWorkspace={handleDisconnectGoogleWorkspace}
-              onManualCloudSync={handleManualCloudSync}
+              onManualCloudSync={ENABLE_CLOUD_FIREBASE_SYNC ? handleManualCloudSync : undefined}
               onNotify={notify}
             />
           ) : !activeClass ? (
@@ -1343,10 +1786,10 @@ function NilaiBaikWorkspace() {
                 </div>
                 <div className="space-y-1.5">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    Belum Ada Kelas yang Ditugaskan
+                    Belum Ada Kelas yang Dipilih
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Akun Guru Anda (<strong className="font-mono">@{session.username}</strong>) sudah aktif, namun Admin sekolah belum menugaskan kelas ke akun ini. Hubungi Admin (<strong>{ADMIN_EMAIL}</strong>) untuk menugaskan rombel Anda.
+                    Silakan kembali ke halaman depan untuk memilih kelas yang terdaftar atau membuat kelas baru.
                   </p>
                 </div>
                 <div className="pt-2 flex justify-center">
@@ -1356,7 +1799,7 @@ function NilaiBaikWorkspace() {
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     <LogOut className="w-4 h-4" />
-                    Keluar &amp; Ganti Akun
+                    Kembali ke Pilih Peran
                   </button>
                 </div>
               </div>
@@ -1612,8 +2055,8 @@ function NilaiBaikWorkspace() {
               {activeModule === 'grades' && (
                 <GradesView
                   activeClass={activeClass}
-                  userEmail={session.workspaceEmail ?? null}
-                  canUseGoogleWorkspace={isAdmin}
+                  userEmail={resolvedWorkspaceEmail}
+                  canUseGoogleWorkspace={true}
                   onUpdateScoreSheet={(subjectId: string, sheet: SubjectScoreSheet) =>
                     updateActiveClass((prev) => ({
                       ...prev,
@@ -1682,8 +2125,8 @@ function NilaiBaikWorkspace() {
               {activeModule === 'reports' && (
                 <ReportsView
                   activeClass={activeClass}
-                  userEmail={session.workspaceEmail ?? null}
-                  canUseGoogleWorkspace={isAdmin}
+                  userEmail={resolvedWorkspaceEmail}
+                  canUseGoogleWorkspace={true}
                   templateStore={raporTemplates}
                   onUpdateTemplateStore={updateTemplateStore}
                   onApplyClassBundle={handleApplyClassBundle}
@@ -1694,14 +2137,18 @@ function NilaiBaikWorkspace() {
               {activeModule === 'settings' && (
                 <SettingsView
                   activeClass={activeClass}
-                  allClasses={classes}
+                  allClasses={visibleClasses}
                   raporTemplates={raporTemplates}
-                  user={session.user}
-                  userRole={session.role}
-                  username={session.username}
-                  hasWorkspaceToken={session.hasWorkspaceToken}
-                  workspaceEmail={session.workspaceEmail}
+                  teacherAccounts={teacherAccounts}
+                  globalSchoolIdentity={globalSchoolIdentity}
+                  user={session?.user ?? null}
+                  userRole={activeRoleValue}
+                  username={session?.username}
+                  hasWorkspaceToken={resolvedHasWorkspaceToken}
+                  workspaceEmail={resolvedWorkspaceEmail}
+                  autoBackup={autoBackup}
                   cloudSyncStatus={cloudSyncStatus}
+                  isCloudSyncEnabled={ENABLE_CLOUD_FIREBASE_SYNC}
                   theme={theme}
                   onSetTheme={setTheme}
                   onUpdateClassMeta={(meta: ClassMetadata) =>
@@ -1714,8 +2161,8 @@ function NilaiBaikWorkspace() {
                   onRequestDeleteClass={() => setShowDeleteClassConfirm(true)}
                   onRequestGoogleSignIn={handleSignInWorkspace}
                   onDisconnectGoogleWorkspace={handleDisconnectGoogleWorkspace}
-                  onChangePassword={handleChangePassword}
-                  onManualCloudSync={handleManualCloudSync}
+                  onChangePassword={ENABLE_CLOUD_FIREBASE_SYNC ? handleChangePassword : undefined}
+                  onManualCloudSync={ENABLE_CLOUD_FIREBASE_SYNC ? handleManualCloudSync : undefined}
                   onNotify={notify}
                 />
               )}

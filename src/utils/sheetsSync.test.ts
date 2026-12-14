@@ -2,25 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestClassFixture as createSeedClassBundle } from './testFixtures';
 import {
+  formatClassNamesSummary,
   formatSheetSyncSummary,
+  formatSheetTimestamp,
   hasSheetSyncChanges,
   parseGoogleSheetsToClassBundle,
   prepareFullDatabaseSheetData,
+  SHEET_TITLE_DIRECTORY,
   SHEET_TITLE_LEGER,
   SHEET_TITLE_SCHOOL,
   SHEET_TITLE_STUDENTS,
 } from './sheetsSync';
 
-test('prepareFullDatabaseSheetData creates 1 file with Identitas Sekolah, Identitas Siswa, Leger, and 1 tab per subject', () => {
+test('prepareFullDatabaseSheetData creates 1 file named with class + timestamp and 3 + subjects tabs with layout metadata', () => {
   const bundle = createSeedClassBundle();
-  const prepared = prepareFullDatabaseSheetData(bundle);
+  const sampleDate = '2026-12-14T08:45:00';
+  const prepared = prepareFullDatabaseSheetData(bundle, sampleDate);
 
   assert.ok(prepared.spreadsheetTitle.includes(bundle.meta.name));
+  assert.ok(prepared.spreadsheetTitle.includes('2026-12-14 08.45'));
   // 3 base tabs + 5 subject tabs
   assert.equal(prepared.tabs.length, 3 + bundle.subjects.length);
   assert.equal(prepared.tabs[0].title, SHEET_TITLE_SCHOOL);
   assert.equal(prepared.tabs[1].title, SHEET_TITLE_STUDENTS);
   assert.equal(prepared.tabs[2].title, SHEET_TITLE_LEGER);
+  assert.equal(prepared.tabs[1].layout?.frozenRowCount, 3);
+  assert.equal(prepared.tabs[1].layout?.frozenColumnCount, 5);
+  assert.equal(prepared.tabs[2].layout?.headerRowIndex, 3);
 
   for (const subj of bundle.subjects) {
     assert.ok(
@@ -189,7 +197,25 @@ test('parseGoogleSheetsToClassBundle preserves reverse grading metadata and hand
   assert.equal(diff.updatedBundle.scores[mathSubj.id].reverseGrading?.enabled, true);
 });
 
-test('prepareAllClassesDatabaseSheetData and parseAllClassesDatabaseSheets round-trip all classes and templates', async () => {
+test('formatClassNamesSummary and formatSheetTimestamp produce readable Drive-safe names', () => {
+  const cls1 = createSeedClassBundle();
+  cls1.meta.name = 'Kelas IV-A';
+  const cls2 = createSeedClassBundle();
+  cls2.meta.name = 'Kelas IV-B';
+  const cls3 = createSeedClassBundle();
+  cls3.meta.name = 'Kelas V-A';
+  const cls4 = createSeedClassBundle();
+  cls4.meta.name = 'Kelas VI-B';
+
+  assert.equal(formatClassNamesSummary([cls1, cls2]), 'Kelas IV-A, Kelas IV-B');
+  assert.equal(
+    formatClassNamesSummary([cls1, cls2, cls3, cls4]),
+    'Kelas IV-A, Kelas IV-B, Kelas V-A (+1 lainnya)'
+  );
+  assert.equal(formatSheetTimestamp('2026-12-14T09:05:00'), '2026-12-14 09.05');
+});
+
+test('prepareAllClassesDatabaseSheetData and parseAllClassesDatabaseSheets round-trip classes, templates, directory, and formatting metadata', async () => {
   const {
     prepareAllClassesDatabaseSheetData,
     parseAllClassesDatabaseSheets,
@@ -221,17 +247,47 @@ test('prepareAllClassesDatabaseSheetData and parseAllClassesDatabaseSheets round
     customTemplates: [customTpl],
   };
 
+  const teacherAccounts = [
+    {
+      id: 'guru_1',
+      name: 'Ibu Sari Rahayu, S.Pd',
+      username: 'sarirahayu',
+      nip: '198705012015022001',
+      active: true,
+      assignedClassIds: ['kelas_5a_real'],
+      updatedAt: '2026-12-14T08:00:00.000Z',
+    },
+  ];
+  const globalSchoolIdentity = {
+    schoolName: 'SD Negeri Nusantara 01',
+    npsn: '20202020',
+    address: 'Jl. Merdeka No. 10',
+    academicYear: '2026/2027',
+    semester: '1' as const,
+    principalName: 'Drs. Ahmad Budiman, M.Pd',
+    principalNip: '197001011998021001',
+  };
+
+  const exportedAt = '2026-12-14T14:30:00';
   const prepared = prepareAllClassesDatabaseSheetData(
     [cls1, cls2],
     cls2.meta.id,
-    templateStore
+    templateStore,
+    exportedAt,
+    { teacherAccounts, globalSchoolIdentity }
   );
 
+  assert.ok(prepared.spreadsheetTitle.includes('Database Lengkap'));
+  assert.ok(prepared.spreadsheetTitle.includes('Kelas V-A, Kelas VI-B'));
   assert.ok(prepared.spreadsheetTitle.includes('2 Kelas'));
+  assert.ok(prepared.spreadsheetTitle.includes('2026-12-14 14.30'));
   assert.equal(prepared.tabs[0].title, SHEET_TITLE_DB_SUMMARY);
   assert.equal(prepared.tabs[1].title, SHEET_TITLE_TEMPLATES);
-  assert.ok(prepared.tabs.some((t) => t.title.startsWith('K1 - ')));
-  assert.ok(prepared.tabs.some((t) => t.title.startsWith('K2 - ')));
+  assert.equal(prepared.tabs[2].title, SHEET_TITLE_DIRECTORY);
+  assert.equal(prepared.tabs[0].layout?.tabTheme, 'navy');
+  assert.equal(prepared.tabs[0].layout?.frozenRowCount, 4);
+  assert.ok(prepared.tabs.some((t) => t.title.startsWith('K1 - ') && t.title.includes('Kelas V-A')));
+  assert.ok(prepared.tabs.some((t) => t.title.startsWith('K2 - ') && t.title.includes('Kelas VI-B')));
 
   const rawTabs = prepared.tabs.map((t) => ({
     title: t.title,
@@ -258,6 +314,11 @@ test('prepareAllClassesDatabaseSheetData and parseAllClassesDatabaseSheets round
     restored.raporTemplates?.customTemplates[0]?.name,
     'Template Kustom Sekolah'
   );
+  assert.equal(restored.teacherAccounts?.length, 1);
+  assert.equal(restored.teacherAccounts?.[0]?.username, 'sarirahayu');
+  assert.deepEqual(restored.teacherAccounts?.[0]?.assignedClassIds, ['kelas_5a_real']);
+  assert.equal(restored.globalSchoolIdentity?.schoolName, 'SD Negeri Nusantara 01');
+  assert.equal(restored.globalSchoolIdentity?.npsn, '20202020');
 });
 
 

@@ -1,17 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertCircle,
   CalendarDays,
+  CloudUpload,
   Eye,
   EyeOff,
   KeyRound,
   LogOut,
   Menu,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   X,
 } from 'lucide-react';
+import type { AutoDriveBackupController } from '../../hooks/useAutoDriveBackup';
 import type { ClassroomTimersController } from '../../hooks/useClassroomTimers';
 import type { ThemeMode } from '../../hooks/useTheme';
 import type {
@@ -33,7 +37,10 @@ interface TopBarProps {
   username?: string;
   workspaceEmail?: string | null;
   teacherAccount?: TeacherAccount | null;
-  syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  syncStatus?: 'idle' | 'local' | 'syncing' | 'synced' | 'error';
+  isPasswordlessMode?: boolean;
+  hasWorkspaceToken?: boolean;
+  autoBackup?: AutoDriveBackupController;
   timers: ClassroomTimersController;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -55,6 +62,9 @@ export function TopBar({
   workspaceEmail,
   teacherAccount,
   syncStatus = 'idle',
+  isPasswordlessMode = false,
+  hasWorkspaceToken = false,
+  autoBackup,
   timers,
   theme,
   onToggleTheme,
@@ -104,7 +114,13 @@ export function TopBar({
 
   const isAdmin = userRole === 'admin';
   const resolvedUsername = username || teacherAccount?.username || '';
-  const accountLabel = isAdmin
+  const accountLabel = isPasswordlessMode
+    ? isAdmin
+      ? workspaceEmail || 'Admin Sekolah'
+      : activeClass?.meta.classIdentity.teacherName?.trim() ||
+        activeClass?.meta.name ||
+        'Guru Kelas'
+    : isAdmin
     ? workspaceEmail || (resolvedUsername ? `@${resolvedUsername}` : 'Admin')
     : teacherAccount?.name || (resolvedUsername ? `@${resolvedUsername}` : user?.displayName || 'Guru');
 
@@ -237,6 +253,45 @@ export function TopBar({
               </span>
             </button>
 
+            {autoBackup && (autoBackup.enabled || hasWorkspaceToken) && (
+              <button
+                type="button"
+                onClick={() => onNavigate(isAdmin ? 'admin' : 'settings')}
+                className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  autoBackup.enabled &&
+                  (autoBackup.status === 'needs_reauth' || !hasWorkspaceToken)
+                    ? 'border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                    : autoBackup.enabled
+                    ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+                title="Buka pengaturan Backup Google Drive & Sheets"
+              >
+                {autoBackup.status === 'backing_up' ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span className="hidden xl:inline">Menyimpan Drive...</span>
+                  </>
+                ) : autoBackup.enabled &&
+                  (autoBackup.status === 'needs_reauth' || !hasWorkspaceToken) ? (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden xl:inline">Drive Perlu Hubung</span>
+                  </>
+                ) : autoBackup.enabled ? (
+                  <>
+                    <CloudUpload className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden xl:inline">Drive · 5m</span>
+                  </>
+                ) : (
+                  <>
+                    <CloudUpload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="hidden xl:inline">Drive Siap</span>
+                  </>
+                )}
+              </button>
+            )}
+
             {isAdmin && activeModule !== 'admin' && (
               <button
                 type="button"
@@ -264,7 +319,9 @@ export function TopBar({
                 <span
                   className="font-semibold max-w-[165px] truncate"
                   title={`${accountLabel}${resolvedUsername ? ` (@${resolvedUsername})` : ''} (${
-                    syncStatus === 'syncing'
+                    syncStatus === 'local'
+                      ? 'Tersimpan Lokal di Perangkat'
+                      : syncStatus === 'syncing'
                       ? 'Menyinkronkan...'
                       : syncStatus === 'error'
                       ? 'Sinkronisasi tertunda'
@@ -291,12 +348,18 @@ export function TopBar({
               <button
                 type="button"
                 onClick={onSignOut}
-                aria-label="Keluar dari akun"
-                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:border-red-200 dark:hover:border-red-800 transition-colors whitespace-nowrap shrink-0"
-                title="Keluar dan kembali ke halaman login"
+                aria-label={isPasswordlessMode ? 'Ganti peran atau kelas' : 'Keluar dari akun'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:border-blue-200 dark:hover:border-blue-800 transition-colors whitespace-nowrap shrink-0"
+                title={
+                  isPasswordlessMode
+                    ? 'Kembali ke halaman pilih peran & kelas'
+                    : 'Keluar dan kembali ke halaman login'
+                }
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Keluar</span>
+                <span className="hidden sm:inline">
+                  {isPasswordlessMode ? 'Ganti Peran' : 'Keluar'}
+                </span>
               </button>
             </div>
           </div>

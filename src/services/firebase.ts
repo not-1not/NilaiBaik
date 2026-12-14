@@ -65,9 +65,21 @@ import {
   usernameToAuthEmail,
 } from '../utils/workspaceMerge';
 
+/**
+ * Penanda mode layanan cloud Firebase.
+ * Saat `false`, aplikasi berjalan dengan Portal Peran tanpa akun dan penyimpanan lokal (+ JSON/Google Sheets),
+ * namun seluruh konfigurasi proyek, aturan keamanan, skema, dan fungsi login tetap tersimpan utuh untuk diaktifkan kembali nanti.
+ */
+export const ENABLE_CLOUD_FIREBASE_SYNC = false;
+
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const configuredDatabaseId = (
+  firebaseConfig as { firestoreDatabaseId?: string }
+).firestoreDatabaseId;
+export const db = configuredDatabaseId
+  ? getFirestore(app, configuredDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 
 export { ADMIN_EMAIL, DEFAULT_ADMIN_USERNAME };
@@ -134,7 +146,9 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-void testConnection();
+if (ENABLE_CLOUD_FIREBASE_SYNC) {
+  void testConnection();
+}
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive',
@@ -161,9 +175,28 @@ for (const scope of WORKSPACE_SCOPES) {
 }
 
 let isSigningIn = false;
-// Google Workspace OAuth access token & email kept strictly in memory
+// Google Workspace OAuth access token & email kept strictly in memory (never localStorage/sessionStorage)
 let cachedAccessToken: string | null = null;
 let cachedWorkspaceEmail: string | null = null;
+let cachedTokenExpiresAt: number | null = null;
+const workspaceTokenListeners = new Set<() => void>();
+
+function notifyWorkspaceTokenListeners() {
+  for (const listener of workspaceTokenListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore listener error
+    }
+  }
+}
+
+export function subscribeWorkspaceTokenChanges(listener: () => void): () => void {
+  workspaceTokenListeners.add(listener);
+  return () => {
+    workspaceTokenListeners.delete(listener);
+  };
+}
 
 export interface AuthenticatedSession {
   user: User;
@@ -761,13 +794,156 @@ export async function changeCurrentUserPassword(
   }
 }
 
-// --- Isolated Secondary OAuth for Admin Google Drive & Sheets ---
+// --- Isolated Secondary OAuth for Google Drive & Sheets ---
 const WORKSPACE_APP_NAME = 'googleWorkspaceAuth';
 
 function getWorkspaceAuthInstance() {
   const existing = getApps().find((a) => a.name === WORKSPACE_APP_NAME);
   const wsApp = existing ?? initializeApp(firebaseConfig, WORKSPACE_APP_NAME);
   return getAuth(wsApp);
+}
+
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number | string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisWindow {
+  google?: {
+    accounts?: {
+      oauth2?: {
+        initTokenClient: (config: {
+          client_id: string;
+          scope: string;
+          prompt?: string;
+          callback: (resp: GisTokenResponse) => void;
+          error_callback?: (err: { type?: string; message?: string }) => void;
+        }) => {
+          requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+        };
+      };
+    };
+  };
+}
+
+let gisScriptPromise: Promise<void> | null = null;
+
+function loadGoogleIdentityServicesScript(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Browser window tidak tersedia.'));
+  }
+  const win = window as unknown as GisWindow;
+  if (win.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+  if (gisScriptPromise) return gisScriptPromise;
+
+  gisScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('Gagal memuat skrip Google Identity Services.')),
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisScriptPromise = null;
+      reject(new Error('Gagal memuat skrip Google Identity Services.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisScriptPromise;
+}
+
+async function fetchGoogleUserEmailWithToken(accessToken: string): Promise<string | null> {
+  try {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { email?: string };
+    return typeof data.email === 'string' && data.email.trim() ? data.email.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function connectViaGoogleIdentityServices(): Promise<{
+  googleEmail: string | null;
+  accessToken: string | null;
+}> {
+  const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId?.trim();
+  if (!clientId) {
+    throw new Error('oAuthClientId belum tersedia di konfigurasi aplikasi.');
+  }
+
+  await loadGoogleIdentityServicesScript();
+  const win = window as unknown as GisWindow;
+  const oauth2 = win.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Layanan OAuth Google Identity Services tidak siap.');
+  }
+
+  const tokenResp = await new Promise<GisTokenResponse>((resolve, reject) => {
+    const tokenClient = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: `${WORKSPACE_SCOPES.join(' ')} https://www.googleapis.com/auth/userinfo.email`,
+      prompt: 'select_account',
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(
+            new Error(
+              resp.error_description ||
+                resp.error ||
+                'Otorisasi Google Drive & Sheets dibatalkan.'
+            )
+          );
+          return;
+        }
+        resolve(resp);
+      },
+      error_callback: (err) => {
+        reject(
+          new Error(
+            err.message ||
+              (err.type === 'popup_closed'
+                ? 'Jendela otorisasi Google ditutup sebelum selesai.'
+                : 'Popup otorisasi Google diblokir atau dibatalkan.')
+          )
+        );
+      },
+    });
+    tokenClient.requestAccessToken({ prompt: 'select_account' });
+  });
+
+  const accessToken = tokenResp.access_token ?? null;
+  const expiresSec = Number(tokenResp.expires_in || 3500);
+  const googleEmail = accessToken
+    ? await fetchGoogleUserEmailWithToken(accessToken)
+    : null;
+
+  cachedAccessToken = accessToken;
+  cachedWorkspaceEmail = googleEmail;
+  cachedTokenExpiresAt = accessToken
+    ? Date.now() + Math.max(60, expiresSec) * 1000
+    : null;
+  notifyWorkspaceTokenListeners();
+
+  return { googleEmail, accessToken };
 }
 
 export async function connectGoogleWorkspaceForAdmin(): Promise<{
@@ -782,8 +958,26 @@ export async function connectGoogleWorkspaceForAdmin(): Promise<{
     const googleEmail = result.user.email ?? null;
     cachedAccessToken = token;
     cachedWorkspaceEmail = googleEmail;
+    cachedTokenExpiresAt = token ? Date.now() + 55 * 60 * 1000 : null;
+    notifyWorkspaceTokenListeners();
     return { googleEmail, accessToken: token };
   } catch (err) {
+    const code = getFirebaseErrorCode(err);
+    if (
+      code === 'auth/unauthorized-domain' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        return await connectViaGoogleIdentityServices();
+      } catch (gisErr) {
+        const gisMsg = gisErr instanceof Error ? gisErr.message : String(gisErr);
+        const currentHost =
+          typeof window !== 'undefined' ? window.location.hostname : 'domain aplikasi';
+        throw new Error(
+          `${gisMsg} (Domain aktif: "${currentHost}"). Pastikan domain ini diizinkan pada Firebase Authorized Domains / OAuth Client.`
+        );
+      }
+    }
     throw new Error(formatFirebaseAuthError(err, 'workspace'));
   } finally {
     await signOut(wsAuth).catch(() => {});
@@ -803,6 +997,16 @@ export async function signInWithGoogleWorkspace(): Promise<{
 }
 
 export function getWorkspaceAccessToken(): string | null {
+  if (
+    cachedAccessToken &&
+    cachedTokenExpiresAt !== null &&
+    Date.now() >= cachedTokenExpiresAt - 15_000
+  ) {
+    cachedAccessToken = null;
+    cachedTokenExpiresAt = null;
+    notifyWorkspaceTokenListeners();
+    return null;
+  }
   return cachedAccessToken;
 }
 
@@ -811,13 +1015,17 @@ export function getWorkspaceAccountEmail(): string | null {
 }
 
 export function clearWorkspaceAccessToken(): void {
+  const hadToken = Boolean(cachedAccessToken || cachedWorkspaceEmail);
   cachedAccessToken = null;
   cachedWorkspaceEmail = null;
+  cachedTokenExpiresAt = null;
+  if (hadToken) {
+    notifyWorkspaceTokenListeners();
+  }
 }
 
 export async function signOutGoogle(): Promise<void> {
-  cachedAccessToken = null;
-  cachedWorkspaceEmail = null;
+  clearWorkspaceAccessToken();
   await signOut(auth);
 }
 

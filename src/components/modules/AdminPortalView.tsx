@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   ArrowDownToLine,
   ArrowRight,
+  ArrowUpFromLine,
   BarChart3,
   Building2,
   CheckCircle2,
@@ -43,6 +44,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { AutoDriveBackupController } from '../../hooks/useAutoDriveBackup';
 import type { ThemeMode } from '../../hooks/useTheme';
 import {
   getWorkspaceAccessToken,
@@ -56,6 +58,7 @@ import {
   listDriveBackups,
   listDriveSpreadsheets,
   readAndRestoreAllClassesGoogleSheet,
+  updateAllClassesGoogleSheet,
   type DriveFileInfo,
   type SheetExportResult,
 } from '../../services/googleWorkspace';
@@ -81,6 +84,7 @@ import {
   isValidUsername,
   normalizeUsername,
 } from '../../utils/workspaceMerge';
+import { AutoDriveBackupCard } from '../common/AutoDriveBackupCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { GoogleSignInButton } from '../common/GoogleSignInButton';
 
@@ -94,7 +98,9 @@ interface AdminPortalViewProps {
   adminUsername?: string;
   hasWorkspaceToken?: boolean;
   workspaceEmail?: string | null;
-  cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  autoBackup: AutoDriveBackupController;
+  cloudSyncStatus: 'idle' | 'local' | 'syncing' | 'synced' | 'error';
+  isCloudSyncEnabled?: boolean;
   theme: ThemeMode;
   onOpenClass: (classId: string, targetModule?: 'dashboard' | 'grades' | 'reports') => void;
   onCreateNewClass: () => void;
@@ -106,7 +112,7 @@ interface AdminPortalViewProps {
   onRestoreBackup: (payload: WorkspaceBackupPayload) => void;
   onRequestGoogleSignIn: () => Promise<string | null>;
   onDisconnectGoogleWorkspace?: () => void;
-  onManualCloudSync: () => Promise<void>;
+  onManualCloudSync?: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -228,7 +234,9 @@ export function AdminPortalView({
   adminUsername = DEFAULT_ADMIN_USERNAME,
   hasWorkspaceToken = false,
   workspaceEmail = null,
+  autoBackup,
   cloudSyncStatus,
+  isCloudSyncEnabled = true,
   theme,
   onOpenClass,
   onCreateNewClass,
@@ -303,6 +311,10 @@ export function AdminPortalView({
     title: string;
     payload: WorkspaceBackupPayload;
   } | null>(null);
+  const [pendingAllSheetsUpdate, setPendingAllSheetsUpdate] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const [pendingDriveDelete, setPendingDriveDelete] =
     useState<DriveFileInfo | null>(null);
 
@@ -354,11 +366,54 @@ export function AdminPortalView({
   const handleSubmitTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedName = teacherName.trim();
-    const cleanedUsername = normalizeUsername(teacherUsername);
+    const fallbackDerived = normalizeUsername(cleanedName.replace(/[^a-z0-9]/gi, '.')) || `guru_${Date.now().toString(36)}`;
+    const cleanedUsername = normalizeUsername(teacherUsername) || fallbackDerived;
     const cleanedNip = teacherNip.trim();
 
     if (!cleanedName) {
       onNotify('error', 'Nama guru wajib diisi.');
+      return;
+    }
+
+    // Local directory mode (when Firebase Auth is paused/archived): save directly without password provisioning
+    if (!isCloudSyncEnabled) {
+      const now = new Date().toISOString();
+      if (editingTeacherId) {
+        const next = teacherAccounts.map((a) =>
+          a.id === editingTeacherId
+            ? {
+                ...a,
+                name: cleanedName,
+                username: cleanedUsername,
+                nip: cleanedNip,
+                active: teacherActive,
+                assignedClassIds: teacherClassIds,
+                updatedAt: now,
+              }
+            : a
+        );
+        onSaveTeacherAccounts(next);
+        onNotify(
+          'success',
+          `Data wali kelas "${cleanedName}" diperbarui dan ditautkan ke ${teacherClassIds.length} rombel.`
+        );
+      } else {
+        const newAcc: TeacherAccount = {
+          id: `guru_${Date.now().toString(36)}`,
+          name: cleanedName,
+          username: cleanedUsername,
+          nip: cleanedNip,
+          active: teacherActive,
+          assignedClassIds: teacherClassIds,
+          updatedAt: now,
+        };
+        onSaveTeacherAccounts([...teacherAccounts, newAcc]);
+        onNotify(
+          'success',
+          `Wali kelas "${cleanedName}" berhasil ditambahkan ke direktori lokal (${teacherClassIds.length} rombel).`
+        );
+      }
+      resetTeacherForm();
       return;
     }
 
@@ -590,7 +645,8 @@ export function AdminPortalView({
         token,
         classes,
         activeClassId,
-        raporTemplates
+        raporTemplates,
+        { teacherAccounts, globalSchoolIdentity }
       );
       setRecentAllSheet(created);
       setDriveFiles((prev) => [
@@ -757,6 +813,61 @@ export function AdminPortalView({
     }
   };
 
+  const handleConfirmUpdateAllSheets = async () => {
+    if (!pendingAllSheetsUpdate) return;
+    if (classes.length === 0) {
+      onNotify('error', 'Belum ada kelas untuk diperbarui ke Google Sheets.');
+      setPendingAllSheetsUpdate(null);
+      return;
+    }
+    setIsSheetBusy(true);
+    try {
+      const token = await ensureWorkspaceToken(
+        'Otorisasi Google Drive & Sheets Admin diperlukan untuk memperbarui file Google Sheets.'
+      );
+      if (!token) return;
+      const updated = await updateAllClassesGoogleSheet(
+        token,
+        pendingAllSheetsUpdate.id,
+        classes,
+        activeClassId,
+        raporTemplates,
+        { teacherAccounts, globalSchoolIdentity }
+      );
+      setRecentAllSheet(updated);
+      setDriveFiles((prev) =>
+        prev.map((f) =>
+          f.id === updated.spreadsheetId
+            ? {
+                ...f,
+                name: updated.title,
+                webViewLink: updated.spreadsheetUrl,
+                modifiedTime: new Date().toISOString(),
+                appProperties: {
+                  ...f.appProperties,
+                  app: 'nilaibaik',
+                  kind: 'all_classes_database',
+                  classCount: String(classes.length),
+                },
+              }
+            : f
+        )
+      );
+      onNotify(
+        'success',
+        `Google Sheets "${updated.title}" (${classes.length} kelas) berhasil diperbarui langsung.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memperbarui Google Sheets multi-kelas.'
+      );
+    } finally {
+      setIsSheetBusy(false);
+      setPendingAllSheetsUpdate(null);
+    }
+  };
+
   const activeTeachersCount = teacherAccounts.filter((t) => t.active).length;
 
   return (
@@ -769,13 +880,17 @@ export function AdminPortalView({
           </div>
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-              Portal Administrator Sekolah · @{adminUsername}
+              {isCloudSyncEnabled
+                ? `Portal Administrator Sekolah · @${adminUsername}`
+                : 'Portal Administrator Sekolah · Mode Penyimpanan Lokal'}
             </div>
             <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-0.5">
               {globalSchoolIdentity.schoolName || 'NILAIBAIK Admin Center'}
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Kelola seluruh database rombel, pantau grafik &amp; rekap nilai semua kelas, buat akun guru (username &amp; kata sandi), dan kelola cadangan Drive/Sheets.
+              {isCloudSyncEnabled
+                ? 'Kelola seluruh database rombel, pantau grafik & rekap nilai semua kelas, buat akun guru (username & kata sandi), dan kelola cadangan Drive/Sheets.'
+                : 'Kelola seluruh database rombel, pantau grafik & rekap nilai semua kelas, atur direktori wali kelas, serta cadangkan data ke JSON & Google Sheets.'}
             </p>
           </div>
         </div>
@@ -815,19 +930,30 @@ export function AdminPortalView({
             <Plus className="w-4 h-4" />
             Tambah Kelas Baru
           </button>
-          <button
-            type="button"
-            disabled={cloudSyncStatus === 'syncing'}
-            onClick={() => {
-              void onManualCloudSync();
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${cloudSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
-            />
-            {cloudSyncStatus === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}
-          </button>
+          {isCloudSyncEnabled && onManualCloudSync ? (
+            <button
+              type="button"
+              disabled={cloudSyncStatus === 'syncing'}
+              onClick={() => {
+                void onManualCloudSync();
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${cloudSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
+              />
+              {cloudSyncStatus === 'syncing' ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleDownloadJson}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-4 h-4" />
+              Unduh Backup JSON
+            </button>
+          )}
         </div>
       </section>
 
@@ -910,7 +1036,13 @@ export function AdminPortalView({
           {[
             { id: 'overview' as AdminTab, label: 'Ringkasan & Grafik Semua Kelas', icon: BarChart3 },
             { id: 'grades' as AdminTab, label: 'Nilai Seluruh Kelas', icon: Layers },
-            { id: 'accounts' as AdminTab, label: `Pengaturan Akun Guru (${teacherAccounts.length})`, icon: Users },
+            {
+              id: 'accounts' as AdminTab,
+              label: isCloudSyncEnabled
+                ? `Pengaturan Akun Guru (${teacherAccounts.length})`
+                : `Direktori Wali Kelas (${teacherAccounts.length})`,
+              icon: Users,
+            },
             { id: 'database' as AdminTab, label: 'Identitas Sekolah & Database', icon: Database },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1391,9 +1523,16 @@ export function AdminPortalView({
         </section>
       )}
 
-      {/* TAB 3: TEACHER ACCOUNT SETTINGS */}
+      {/* TAB 3: TEACHER DIRECTORY / ACCOUNTS */}
       {activeTab === 'accounts' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="space-y-4">
+          {!isCloudSyncEnabled && (
+            <div className="rounded-2xl border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/35 px-4 py-3 text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+              <strong>Mode Tanpa Akun Aktif:</strong> Data di bawah ini disimpan secara lokal sebagai direktori wali kelas &amp; penugasan rombel. Pengaturan kata sandi login &amp; layanan Firebase sedang diarsipkan dan dapat diaktifkan kembali di lain waktu.
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Add / Edit Teacher Account Form */}
           <form
             onSubmit={handleSubmitTeacher}
@@ -1403,7 +1542,13 @@ export function AdminPortalView({
               <div className="flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-blue-700 dark:text-blue-400" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {editingTeacherId ? 'Edit Akun Guru' : 'Tambah Akun Guru Baru'}
+                  {editingTeacherId
+                    ? isCloudSyncEnabled
+                      ? 'Edit Akun Guru'
+                      : 'Edit Data Wali Kelas'
+                    : isCloudSyncEnabled
+                    ? 'Tambah Akun Guru Baru'
+                    : 'Tambah Wali Kelas Baru'}
                 </h3>
               </div>
               {editingTeacherId && (
@@ -1440,7 +1585,7 @@ export function AdminPortalView({
                 htmlFor="teacher-acc-username"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
               >
-                Username Login Guru
+                {isCloudSyncEnabled ? 'Username Login Guru' : 'Kode / Username Wali (Opsional)'}
               </label>
               <div className="relative">
                 <span
@@ -1452,8 +1597,11 @@ export function AdminPortalView({
                 <input
                   id="teacher-acc-username"
                   type="text"
-                  required={!editingTeacherId || reprovisionCredentials}
-                  disabled={Boolean(editingTeacherId && !reprovisionCredentials) || isSavingTeacher}
+                  required={isCloudSyncEnabled && (!editingTeacherId || reprovisionCredentials)}
+                  disabled={
+                    (isCloudSyncEnabled && Boolean(editingTeacherId && !reprovisionCredentials)) ||
+                    isSavingTeacher
+                  }
                   autoCapitalize="none"
                   spellCheck={false}
                   value={teacherUsername}
@@ -1467,7 +1615,7 @@ export function AdminPortalView({
               </p>
             </div>
 
-            {editingTeacherId && (
+            {isCloudSyncEnabled && editingTeacherId && (
               <label className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#17223B] p-3 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1487,7 +1635,7 @@ export function AdminPortalView({
               </label>
             )}
 
-            {(!editingTeacherId || reprovisionCredentials) && (
+            {isCloudSyncEnabled && (!editingTeacherId || reprovisionCredentials) && (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label
@@ -1605,7 +1753,7 @@ export function AdminPortalView({
                 onChange={(e) => setTeacherActive(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-blue-700"
               />
-              Aktif (guru diizinkan login ke kelas yang ditugaskan)
+              Aktif bertugas di rombel ini
             </label>
 
             <button
@@ -1619,10 +1767,12 @@ export function AdminPortalView({
                 <Save className="w-4 h-4" />
               )}
               {isSavingTeacher
-                ? 'Menyimpan Kredensial...'
+                ? 'Menyimpan...'
                 : editingTeacherId
-                ? 'Simpan Perubahan Akun'
-                : 'Daftarkan Akun Guru'}
+                ? 'Simpan Perubahan'
+                : isCloudSyncEnabled
+                ? 'Daftarkan Akun Guru'
+                : 'Simpan ke Direktori'}
             </button>
           </form>
 
@@ -1630,16 +1780,20 @@ export function AdminPortalView({
           <section className="lg:col-span-7 bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 overflow-hidden shadow-xs self-start">
             <div className="px-5 py-4 bg-[#F8FAFC] dark:bg-[#17223B] border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Daftar Akun Guru Terdaftar ({teacherAccounts.length})
+                {isCloudSyncEnabled
+                  ? `Daftar Akun Guru Terdaftar (${teacherAccounts.length})`
+                  : `Daftar Wali Kelas Terdaftar (${teacherAccounts.length})`}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Guru masuk dengan username &amp; kata sandi langsung ke kelas yang ditugaskan di bawah ini. Guru dapat mengganti kata sandinya sendiri dari bilah atas / Pengaturan.
+                {isCloudSyncEnabled
+                  ? 'Guru masuk dengan username & kata sandi langsung ke kelas yang ditugaskan di bawah ini. Guru dapat mengganti kata sandinya sendiri dari bilah atas / Pengaturan.'
+                  : 'Catatan penugasan wali kelas untuk masing-masing rombel (tersimpan lokal di perangkat).'}
               </p>
             </div>
 
             {teacherAccounts.length === 0 ? (
               <div className="py-14 px-6 text-center text-sm text-slate-500 dark:text-slate-400">
-                Belum ada akun guru terdaftar. Tambahkan akun guru di formulir sebelah kiri agar wali kelas dapat login ke kelas masing-masing.
+                Belum ada data wali kelas di direktori. Tambahkan data guru di formulir sebelah kiri untuk mencatat pengampu tiap rombel.
               </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1735,6 +1889,7 @@ export function AdminPortalView({
               </div>
             )}
           </section>
+        </div>
         </div>
       )}
 
@@ -1963,18 +2118,33 @@ export function AdminPortalView({
             </div>
           </section>
 
+          {/* 5-Minute Automatic + Manual Google Drive Backup */}
+          <AutoDriveBackupCard
+            autoBackup={autoBackup}
+            isAdmin={true}
+            classLabel="Semua Kelas"
+            classCount={classes.length}
+            hasWorkspaceToken={hasWorkspaceToken}
+            workspaceEmail={workspaceEmail}
+            onRequestGoogleSignIn={onRequestGoogleSignIn}
+          />
+
           {/* Database Cloud, Google Sheets & JSON Backup */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/85 dark:border-slate-800 p-6 shadow-xs space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Database Cloud &amp; Arsip Lokal (.json)
+                    {isCloudSyncEnabled
+                      ? 'Database Cloud & Arsip Lokal (.json)'
+                      : 'Penyimpanan Lokal & Arsip (.json)'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Status Cloud Firestore:{' '}
+                    {isCloudSyncEnabled ? 'Status Cloud Firestore: ' : 'Penyimpanan Perangkat (IndexedDB): '}
                     <strong className="text-slate-800 dark:text-slate-200">
-                      {cloudSyncStatus === 'syncing'
+                      {!isCloudSyncEnabled
+                        ? `Tersimpan Lokal (${classes.length} kelas)`
+                        : cloudSyncStatus === 'syncing'
                         ? 'Menyinkronkan...'
                         : cloudSyncStatus === 'error'
                         ? 'Menunggu koneksi'
@@ -2080,28 +2250,45 @@ export function AdminPortalView({
               {recentAllSheet && (
                 <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-emerald-900 dark:text-emerald-200 truncate">
-                    Sheets terbaru: {recentAllSheet.title}
+                    Sheets aktif: {recentAllSheet.title}
                   </span>
-                  <a
-                    href={recentAllSheet.spreadsheetUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-300 hover:underline whitespace-nowrap"
-                  >
-                    Buka Sheets <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <a
+                      href={recentAllSheet.spreadsheetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-300 hover:underline whitespace-nowrap"
+                    >
+                      Buka Sheets <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      disabled={isSheetBusy}
+                      onClick={() =>
+                        setPendingAllSheetsUpdate({
+                          id: recentAllSheet.spreadsheetId,
+                          name: recentAllSheet.title,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-semibold hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <ArrowUpFromLine className="w-3 h-3" />
+                      Update Sheets Ini
+                    </button>
+                  </div>
                 </div>
               )}
 
               {driveFiles.length > 0 && (
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
                   {driveFiles.map((f) => {
                     const isSheet =
                       f.mimeType === 'application/vnd.google-apps.spreadsheet';
+                    const isLinkedToAuto = autoBackup.linkedSheetId === f.id;
                     return (
                       <div
                         key={f.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                        className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -2116,22 +2303,59 @@ export function AdminPortalView({
                           </div>
                           <div className="text-[11px] text-slate-400 dark:text-slate-500 pl-5">
                             {isSheet ? 'Google Sheets' : 'JSON'}
+                            {f.appProperties?.autoScope ? ' · Auto-Backup' : ''}
+                            {isLinkedToAuto ? ' · Tertaut 5 Menit' : ''}
                             {f.modifiedTime
                               ? ` · ${new Date(f.modifiedTime).toLocaleString('id-ID')}`
                               : ''}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 pl-5 sm:pl-0">
                           {f.webViewLink && (
                             <a
                               href={f.webViewLink}
                               target="_blank"
                               rel="noopener noreferrer"
                               aria-label={`Buka ${f.name}`}
-                              className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                             </a>
+                          )}
+                          {isSheet && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isSheetBusy || isDriveBusy}
+                                onClick={() =>
+                                  setPendingAllSheetsUpdate({ id: f.id, name: f.name })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-50 whitespace-nowrap shrink-0"
+                              >
+                                <ArrowUpFromLine className="w-3 h-3" />
+                                Update
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  autoBackup.setLinkedSheet(
+                                    isLinkedToAuto ? null : { id: f.id, title: f.name }
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-semibold whitespace-nowrap shrink-0 ${
+                                  isLinkedToAuto
+                                    ? 'border-blue-300 dark:border-blue-700 bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
+                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                                title={
+                                  isLinkedToAuto
+                                    ? 'Lepas tautan pembaruan otomatis 5 menit'
+                                    : 'Perbarui Google Sheets ini otomatis setiap 5 menit saat ada perubahan'
+                                }
+                              >
+                                {isLinkedToAuto ? 'Lepas 5m' : 'Tautkan 5m'}
+                              </button>
+                            </>
                           )}
                           <button
                             type="button"
@@ -2201,7 +2425,7 @@ export function AdminPortalView({
         variant="primary"
         busy={isSheetBusy}
         title="Backup Seluruh Database ke Google Sheets?"
-        description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive Admin berisi seluruh ${classes.length} rombel beserta siswa, mapel, nilai, dan template rapor.`}
+        description={`Aplikasi akan membuat 1 file Google Sheets terformat rapi di Google Drive Admin (penamaan berdasarkan nama kelas & waktu) berisi seluruh ${classes.length} rombel, direktori guru, siswa, mapel, nilai, dan template rapor.`}
         confirmLabel="Ya, Simpan ke Google Sheets"
         onConfirm={handleConfirmBackupAllSheets}
         onCancel={() => setShowAllSheetsConfirm(false)}
@@ -2246,6 +2470,17 @@ export function AdminPortalView({
           setPendingAllSheetsRestore(null);
         }}
         onCancel={() => setPendingAllSheetsRestore(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingAllSheetsUpdate)}
+        variant="primary"
+        busy={isSheetBusy}
+        title="Perbarui Google Sheets Multi-Kelas?"
+        description={`Seluruh tab pada "${pendingAllSheetsUpdate?.name}" akan diperbarui langsung sesuai ${classes.length} kelas dan template rapor di aplikasi saat ini.`}
+        confirmLabel="Ya, Update Google Sheets"
+        onConfirm={handleConfirmUpdateAllSheets}
+        onCancel={() => setPendingAllSheetsUpdate(null)}
       />
 
       <ConfirmDialog

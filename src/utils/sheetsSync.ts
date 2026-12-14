@@ -8,11 +8,13 @@ import type {
   RaporTemplateConfig,
   RaporTemplateStore,
   RoundingMode,
+  SchoolIdentity,
   Semester,
   Student,
   StudentScoreEntry,
   Subject,
   SubjectScoreSheet,
+  TeacherAccount,
   WorkspaceBackupPayload,
 } from '../types/nilai';
 import {
@@ -34,19 +36,66 @@ import {
 
 export const SHEET_TITLE_DB_SUMMARY = 'Ringkasan Database';
 export const SHEET_TITLE_TEMPLATES = 'Template Rapor';
+export const SHEET_TITLE_DIRECTORY = 'Sekolah & Direktori Guru';
 export const SHEET_TITLE_SCHOOL = 'Identitas Sekolah';
 export const SHEET_TITLE_STUDENTS = 'Identitas Siswa';
 export const SHEET_TITLE_LEGER = 'Leger & Peringkat';
 export const SUBJECT_TAB_PREFIX = 'Mapel - ';
 
+export type SheetTabThemeColor =
+  | 'navy'
+  | 'blue'
+  | 'emerald'
+  | 'teal'
+  | 'amber'
+  | 'slate';
+
+export interface SheetTabLayout {
+  headerRowIndex: number;
+  frozenRowCount: number;
+  frozenColumnCount?: number;
+  bannerRowCount: number;
+  columnCount: number;
+  wideColumnIndices?: number[];
+  tabTheme: SheetTabThemeColor;
+}
+
 export interface PreparedGoogleSheetTab {
   title: string;
   rows: (string | number)[][];
+  layout?: SheetTabLayout;
 }
 
 export interface PreparedFullDatabaseSheet {
   spreadsheetTitle: string;
   tabs: PreparedGoogleSheetTab[];
+}
+
+export function formatSheetTimestamp(isoOrDate?: string): string {
+  const parsed = isoOrDate ? new Date(isoOrDate) : new Date();
+  const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}.${minutes}`;
+}
+
+export function formatClassNamesSummary(
+  classes: Pick<ClassBundle, 'meta'>[],
+  maxShown = 3
+): string {
+  const names = Array.from(
+    new Set(
+      classes
+        .map((c) => c.meta.name.replace(/[\r\n\t]+/g, ' ').trim())
+        .filter(Boolean)
+    )
+  );
+  if (names.length === 0) return 'Kosong';
+  if (names.length <= maxShown) return names.join(', ');
+  return `${names.slice(0, maxShown).join(', ')} (+${names.length - maxShown} lainnya)`;
 }
 
 export interface SheetSyncDiffSummary {
@@ -82,11 +131,13 @@ export function sanitizeSheetTabTitle(
 }
 
 export function prepareFullDatabaseSheetData(
-  bundle: ClassBundle
+  bundle: ClassBundle,
+  exportedAt = new Date().toISOString()
 ): PreparedFullDatabaseSheet {
   const { meta, students, subjects, scores } = bundle;
   const rounding = meta.gradingConfig.roundingMode;
-  const spreadsheetTitle = `NILAIBAIK - Backup ${meta.name} (${meta.schoolIdentity.academicYear} Sem ${meta.schoolIdentity.semester})`;
+  const timestamp = formatSheetTimestamp(exportedAt);
+  const spreadsheetTitle = `NILAIBAIK - ${meta.name} (${meta.schoolIdentity.academicYear} Sem ${meta.schoolIdentity.semester}) · ${timestamp}`;
 
   const usedTitles = new Set<string>([
     SHEET_TITLE_SCHOOL.toLowerCase(),
@@ -96,7 +147,7 @@ export function prepareFullDatabaseSheetData(
 
   // 1. Sheet: Identitas Sekolah & Pengaturan Kelas
   const schoolRows: (string | number)[][] = [
-    ['IDENTITAS SEKOLAH, KELAS & PENGATURAN NILAI', ''],
+    [`IDENTITAS SEKOLAH, KELAS & PENGATURAN NILAI · ${meta.name.toUpperCase()}`, ''],
     ['Petunjuk: Ubah kolom Nilai untuk mengedit identitas sekolah/kelas atau bobot lalu tarik kembali ke aplikasi.', ''],
     ['Field', 'Nilai'],
     ['ID Kelas', meta.id],
@@ -116,6 +167,7 @@ export function prepareFullDatabaseSheetData(
     ['Bobot ASTS (%)', meta.gradingConfig.weightASTS],
     ['Bobot ASAS (%)', meta.gradingConfig.weightASAS],
     ['Mode Pembulatan', meta.gradingConfig.roundingMode],
+    ['Diekspor Pada', timestamp],
   ];
 
   // 2. Sheet: Identitas Siswa
@@ -331,16 +383,63 @@ export function prepareFullDatabaseSheetData(
         }),
       ];
 
-      return { title: tabTitle, rows };
+      return {
+        title: tabTitle,
+        rows,
+        layout: {
+          headerRowIndex: 3,
+          frozenRowCount: 4,
+          frozenColumnCount: 4,
+          bannerRowCount: 3,
+          columnCount: headerRow.length,
+          wideColumnIndices: [headerRow.length - 1],
+          tabTheme: 'teal',
+        },
+      };
     }
   );
 
   return {
     spreadsheetTitle,
     tabs: [
-      { title: SHEET_TITLE_SCHOOL, rows: schoolRows },
-      { title: SHEET_TITLE_STUDENTS, rows: studentRows },
-      { title: SHEET_TITLE_LEGER, rows: legerRows },
+      {
+        title: SHEET_TITLE_SCHOOL,
+        rows: schoolRows,
+        layout: {
+          headerRowIndex: 2,
+          frozenRowCount: 3,
+          frozenColumnCount: 1,
+          bannerRowCount: 2,
+          columnCount: 2,
+          wideColumnIndices: [1],
+          tabTheme: 'navy',
+        },
+      },
+      {
+        title: SHEET_TITLE_STUDENTS,
+        rows: studentRows,
+        layout: {
+          headerRowIndex: 2,
+          frozenRowCount: 3,
+          frozenColumnCount: 5,
+          bannerRowCount: 2,
+          columnCount: 16,
+          wideColumnIndices: [9, 13, 14, 15],
+          tabTheme: 'blue',
+        },
+      },
+      {
+        title: SHEET_TITLE_LEGER,
+        rows: legerRows,
+        layout: {
+          headerRowIndex: 3,
+          frozenRowCount: 4,
+          frozenColumnCount: 5,
+          bannerRowCount: 3,
+          columnCount: 8 + subjects.length,
+          tabTheme: 'emerald',
+        },
+      },
       ...subjectTabs,
     ],
   };
@@ -795,7 +894,8 @@ export function parseGoogleSheetsToClassBundle(
       titleLower === SHEET_TITLE_STUDENTS.toLowerCase() ||
       titleLower === SHEET_TITLE_LEGER.toLowerCase() ||
       titleLower === SHEET_TITLE_DB_SUMMARY.toLowerCase() ||
-      titleLower === SHEET_TITLE_TEMPLATES.toLowerCase()
+      titleLower === SHEET_TITLE_TEMPLATES.toLowerCase() ||
+      titleLower === SHEET_TITLE_DIRECTORY.toLowerCase()
     ) {
       continue;
     }
@@ -1054,47 +1154,119 @@ export function formatSheetSyncSummary(diff: SheetSyncDiffSummary): string {
 
 // --- Full Multi-Class Database Google Sheets Backup & Restore ---
 
+const MULTI_CLASS_TAB_THEMES: SheetTabThemeColor[] = [
+  'blue',
+  'emerald',
+  'teal',
+  'amber',
+];
+
+export interface PrepareAllClassesSheetOptions {
+  teacherAccounts?: TeacherAccount[];
+  globalSchoolIdentity?: SchoolIdentity;
+}
+
 export function prepareAllClassesDatabaseSheetData(
   classes: ClassBundle[],
   activeClassId: string,
   raporTemplates?: RaporTemplateStore,
-  exportedAt = new Date().toISOString()
+  exportedAt = new Date().toISOString(),
+  options?: PrepareAllClassesSheetOptions
 ): PreparedFullDatabaseSheet {
-  const dateLabel = exportedAt.slice(0, 10);
-  const spreadsheetTitle = `NILAIBAIK - Database Lengkap (${classes.length} Kelas · ${dateLabel})`;
+  const timestamp = formatSheetTimestamp(exportedAt);
+  const classNamesSummary = formatClassNamesSummary(classes);
+  const spreadsheetTitle = `NILAIBAIK - Database Lengkap (${classNamesSummary} · ${classes.length} Kelas) · ${timestamp}`;
 
   const usedTitles = new Set<string>([
     SHEET_TITLE_DB_SUMMARY.toLowerCase(),
     SHEET_TITLE_TEMPLATES.toLowerCase(),
+    SHEET_TITLE_DIRECTORY.toLowerCase(),
   ]);
 
+  const totalStudents = classes.reduce((sum, c) => sum + c.students.length, 0);
+  const totalSubjects = classes.reduce((sum, c) => sum + c.subjects.length, 0);
+
+  const perClassTabNames: string[][] = [];
+  const classTabs: PreparedGoogleSheetTab[] = [];
+
+  classes.forEach((cls, idx) => {
+    const code = `K${idx + 1}`;
+    const tabTheme = MULTI_CLASS_TAB_THEMES[idx % MULTI_CLASS_TAB_THEMES.length];
+    const singlePrepared = prepareFullDatabaseSheetData(cls, exportedAt);
+    const shortClass = cls.meta.name.replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 22);
+    const createdNamesForClass: string[] = [];
+
+    for (const tab of singlePrepared.tabs) {
+      let desiredTitle = `${code} - ${tab.title}`;
+      if (
+        tab.title === SHEET_TITLE_SCHOOL ||
+        tab.title === SHEET_TITLE_STUDENTS ||
+        tab.title === SHEET_TITLE_LEGER
+      ) {
+        desiredTitle = `${code} - ${tab.title} - ${shortClass}`;
+      } else if (tab.title.startsWith(SUBJECT_TAB_PREFIX)) {
+        const subjPart = tab.title.slice(SUBJECT_TAB_PREFIX.length);
+        desiredTitle = `${code} - ${SUBJECT_TAB_PREFIX}${subjPart} (${shortClass})`;
+      }
+      const uniqueTitle = sanitizeSheetTabTitle(desiredTitle, usedTitles);
+      createdNamesForClass.push(uniqueTitle);
+      classTabs.push({
+        title: uniqueTitle,
+        rows: tab.rows,
+        layout: tab.layout
+          ? {
+              ...tab.layout,
+              tabTheme,
+            }
+          : {
+              headerRowIndex: 2,
+              frozenRowCount: 3,
+              bannerRowCount: 2,
+              columnCount: tab.rows[0]?.length || 1,
+              tabTheme,
+            },
+      });
+    }
+
+    perClassTabNames.push(createdNamesForClass);
+  });
+
+  const summaryHeader: (string | number)[] = [
+    'No',
+    'Kode Tab',
+    'ID Kelas',
+    'Nama Kelas',
+    'Fase',
+    'Nama Sekolah',
+    'Tahun Pelajaran',
+    'Semester',
+    'Wali Kelas',
+    'Jumlah Siswa',
+    'Jumlah Mapel',
+    'Daftar Tab Kelas',
+    'Diperbarui',
+  ];
+
   const summaryRows: (string | number)[][] = [
-    ['DATABASE LENGKAP APLIKASI NILAIBAIK (SEMUA KELAS & RAPOR)'],
+    [`DATABASE LENGKAP APLIKASI NILAIBAIK — ${classNamesSummary.toUpperCase()} (${timestamp})`],
     [
       'Versi',
       2,
       'Diekspor Pada',
       exportedAt,
+      'Waktu Ekspor',
+      timestamp,
       'Kelas Aktif ID',
       activeClassId,
       'Total Kelas',
       classes.length,
+      'Total Siswa',
+      totalStudents,
+      'Total Mapel',
+      totalSubjects,
     ],
     [],
-    [
-      'No',
-      'Kode Tab',
-      'ID Kelas',
-      'Nama Kelas',
-      'Fase',
-      'Nama Sekolah',
-      'Tahun Pelajaran',
-      'Semester',
-      'Wali Kelas',
-      'Jumlah Siswa',
-      'Jumlah Mapel',
-      'Diperbarui',
-    ],
+    summaryHeader,
     ...classes.map((cls, idx) => [
       idx + 1,
       `K${idx + 1}`,
@@ -1107,27 +1279,32 @@ export function prepareAllClassesDatabaseSheetData(
       cls.meta.classIdentity.teacherName,
       cls.students.length,
       cls.subjects.length,
+      perClassTabNames[idx].join(' | '),
       cls.meta.updatedAt,
     ]),
   ];
 
   const customTemplates = raporTemplates?.customTemplates ?? [];
+  const templateHeader: (string | number)[] = [
+    'ID Template',
+    'Nama Template',
+    'Sumber',
+    'Judul Dokumen',
+    'Layout 2 Halaman',
+    'Diperbarui',
+    'Konfigurasi Lengkap JSON',
+  ];
+
   const templateRows: (string | number)[][] = [
-    ['TEMPLATE RAPOR KUSTOM & OCR'],
+    [`TEMPLATE RAPOR KUSTOM & OCR · ${timestamp}`],
     [
       'Template Aktif ID',
       raporTemplates?.activeTemplateId ?? PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
+      'Total Template Kustom',
+      customTemplates.length,
     ],
     [],
-    [
-      'ID Template',
-      'Nama Template',
-      'Sumber',
-      'Judul Dokumen',
-      'Layout 2 Halaman',
-      'Diperbarui',
-      'Konfigurasi Lengkap JSON',
-    ],
+    templateHeader,
     ...customTemplates.map((tpl) => [
       tpl.id,
       tpl.name,
@@ -1139,38 +1316,109 @@ export function prepareAllClassesDatabaseSheetData(
     ]),
   ];
 
-  const classTabs: PreparedGoogleSheetTab[] = [];
+  const resolvedGlobalSchool =
+    options?.globalSchoolIdentity ?? classes[0]?.meta.schoolIdentity;
+  const teacherAccounts = options?.teacherAccounts ?? [];
+  const classNameById = new Map(classes.map((c) => [c.meta.id, c.meta.name]));
 
-  classes.forEach((cls, idx) => {
-    const code = `K${idx + 1}`;
-    const singlePrepared = prepareFullDatabaseSheetData(cls);
-    const shortClass = cls.meta.name.replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 20);
+  const directoryHeader: (string | number)[] = [
+    'ID Guru',
+    'Nama Guru',
+    'Username',
+    'Email',
+    'NIP',
+    'Status Aktif',
+    'ID Kelas Ditugaskan',
+    'Nama Kelas Ditugaskan',
+    'Diperbarui',
+  ];
 
-    for (const tab of singlePrepared.tabs) {
-      let desiredTitle = `${code} - ${tab.title}`;
-      if (
-        tab.title === SHEET_TITLE_SCHOOL ||
-        tab.title === SHEET_TITLE_STUDENTS ||
-        tab.title === SHEET_TITLE_LEGER
-      ) {
-        desiredTitle = `${code} - ${tab.title} - ${shortClass}`;
-      } else if (tab.title.startsWith(SUBJECT_TAB_PREFIX)) {
-        const subjPart = tab.title.slice(SUBJECT_TAB_PREFIX.length);
-        desiredTitle = `${code} - ${SUBJECT_TAB_PREFIX}${subjPart}`;
-      }
-      const uniqueTitle = sanitizeSheetTabTitle(desiredTitle, usedTitles);
-      classTabs.push({
-        title: uniqueTitle,
-        rows: tab.rows,
-      });
-    }
-  });
+  const directoryRows: (string | number)[][] = [
+    [`IDENTITAS SEKOLAH GLOBAL & DIREKTORI GURU · ${classNamesSummary.toUpperCase()} (${timestamp})`],
+    [
+      'Nama Sekolah Global',
+      resolvedGlobalSchool?.schoolName ?? '',
+      'NPSN Global',
+      resolvedGlobalSchool?.npsn ?? '',
+      'Tahun Pelajaran',
+      resolvedGlobalSchool?.academicYear ?? '',
+      'Semester Global',
+      resolvedGlobalSchool?.semester ?? '1',
+      'Total Akun Guru',
+      teacherAccounts.length,
+    ],
+    [
+      'Alamat Sekolah Global',
+      resolvedGlobalSchool?.address ?? '',
+      'Kepala Sekolah',
+      resolvedGlobalSchool?.principalName ?? '',
+      'NIP Kepala Sekolah',
+      resolvedGlobalSchool?.principalNip ?? '',
+      'Sumber Identitas Global',
+      options?.globalSchoolIdentity ? 'Eksplisit' : 'Kelas Pertama',
+      '',
+      '',
+    ],
+    [],
+    directoryHeader,
+    ...teacherAccounts.map((acc) => [
+      acc.id,
+      acc.name,
+      acc.username,
+      acc.email ?? '',
+      acc.nip ?? '',
+      acc.active ? 'Aktif' : 'Nonaktif',
+      acc.assignedClassIds.join('; '),
+      acc.assignedClassIds
+        .map((cid) => classNameById.get(cid) ?? cid)
+        .filter(Boolean)
+        .join(', '),
+      acc.updatedAt,
+    ]),
+  ];
 
   return {
     spreadsheetTitle,
     tabs: [
-      { title: SHEET_TITLE_DB_SUMMARY, rows: summaryRows },
-      { title: SHEET_TITLE_TEMPLATES, rows: templateRows },
+      {
+        title: SHEET_TITLE_DB_SUMMARY,
+        rows: summaryRows,
+        layout: {
+          headerRowIndex: 3,
+          frozenRowCount: 4,
+          frozenColumnCount: 4,
+          bannerRowCount: 2,
+          columnCount: summaryHeader.length,
+          wideColumnIndices: [11],
+          tabTheme: 'navy',
+        },
+      },
+      {
+        title: SHEET_TITLE_TEMPLATES,
+        rows: templateRows,
+        layout: {
+          headerRowIndex: 3,
+          frozenRowCount: 4,
+          frozenColumnCount: 2,
+          bannerRowCount: 2,
+          columnCount: templateHeader.length,
+          wideColumnIndices: [6],
+          tabTheme: 'slate',
+        },
+      },
+      {
+        title: SHEET_TITLE_DIRECTORY,
+        rows: directoryRows,
+        layout: {
+          headerRowIndex: 4,
+          frozenRowCount: 5,
+          frozenColumnCount: 3,
+          bannerRowCount: 3,
+          columnCount: directoryHeader.length,
+          wideColumnIndices: [1, 7],
+          tabTheme: 'slate',
+        },
+      },
       ...classTabs,
     ],
   };
@@ -1360,6 +1608,86 @@ export function parseAllClassesDatabaseSheets(
     };
   }
 
+  // Parse Sekolah & Direktori Guru tab if present
+  let globalSchoolIdentity: SchoolIdentity | undefined;
+  let teacherAccounts: TeacherAccount[] | undefined;
+  const dirSheet = sheetsData.find(
+    (s) => s.title.trim().toLowerCase() === SHEET_TITLE_DIRECTORY.toLowerCase()
+  );
+
+  if (dirSheet && dirSheet.values.length > 0) {
+    const dirKv = new Map<string, string>();
+    for (const row of dirSheet.values.slice(0, 4)) {
+      for (let c = 0; c < row.length - 1; c += 2) {
+        const label = cellStr(row, c).toLowerCase();
+        const val = cellStr(row, c + 1);
+        if (label) dirKv.set(label, val);
+      }
+    }
+
+    const isExplicitGlobal =
+      dirKv.get('sumber identitas global')?.toLowerCase() === 'eksplisit';
+    const parsedSchoolName = dirKv.get('nama sekolah global') ?? '';
+    if (isExplicitGlobal && parsedSchoolName) {
+      globalSchoolIdentity = {
+        schoolName: parsedSchoolName,
+        npsn: dirKv.get('npsn global') ?? '',
+        address: dirKv.get('alamat sekolah global') ?? '',
+        academicYear: dirKv.get('tahun pelajaran') ?? '2025/2026',
+        semester: normalizeSemester(dirKv.get('semester global') ?? '1', '1'),
+        principalName: dirKv.get('kepala sekolah') ?? '',
+        principalNip: dirKv.get('nip kepala sekolah') ?? '',
+      };
+    }
+
+    const dirHeaderIdx = dirSheet.values.findIndex((row) =>
+      row.some((c) => String(c).trim().toLowerCase() === 'id guru')
+    );
+    if (dirHeaderIdx >= 0) {
+      const headers = dirSheet.values[dirHeaderIdx].map((h) =>
+        String(h).trim().toLowerCase()
+      );
+      const colId = headers.indexOf('id guru');
+      const colName = headers.indexOf('nama guru');
+      const colUser = headers.indexOf('username');
+      const colEmail = headers.indexOf('email');
+      const colNip = headers.indexOf('nip');
+      const colActive = headers.indexOf('status aktif');
+      const colClassIds = headers.indexOf('id kelas ditugaskan');
+      const colUpdated = headers.indexOf('diperbarui');
+
+      const parsedTeachers: TeacherAccount[] = [];
+      for (let r = dirHeaderIdx + 1; r < dirSheet.values.length; r++) {
+        const row = dirSheet.values[r];
+        const id = cellStr(row, colId);
+        const name = cellStr(row, colName);
+        if (!id && !name) continue;
+        const username = cellStr(row, colUser) || name.toLowerCase().replace(/\s+/g, '');
+        const email = cellStr(row, colEmail);
+        const rawActive = cellStr(row, colActive).toLowerCase();
+        const assignedClassIds = cellStr(row, colClassIds)
+          .split(/[;,]/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        parsedTeachers.push({
+          id: id || `guru_gs_${r}`,
+          name: name || username,
+          username,
+          ...(email ? { email } : {}),
+          nip: cellStr(row, colNip),
+          active: rawActive !== 'nonaktif' && rawActive !== 'false',
+          assignedClassIds,
+          updatedAt: cellStr(row, colUpdated) || exportedAt,
+        });
+      }
+
+      if (parsedTeachers.length > 0) {
+        teacherAccounts = parsedTeachers;
+      }
+    }
+  }
+
   const activeClassId = classes.some((c) => c.meta.id === preferredActiveClassId)
     ? preferredActiveClassId
     : classes[0]?.meta.id ?? '';
@@ -1370,6 +1698,8 @@ export function parseAllClassesDatabaseSheets(
     activeClassId,
     classes,
     ...(raporTemplates ? { raporTemplates } : {}),
+    ...(teacherAccounts ? { teacherAccounts } : {}),
+    ...(globalSchoolIdentity ? { globalSchoolIdentity } : {}),
   };
 }
 
