@@ -76,7 +76,6 @@ import {
   type AdminClassMetric,
 } from '../../utils/adminAnalytics';
 import {
-  ADMIN_EMAIL,
   DEFAULT_ADMIN_USERNAME,
   deriveUsernameFromTeacherAccount,
   isReservedAdminUsername,
@@ -113,6 +112,7 @@ interface AdminPortalViewProps {
   onRequestGoogleSignIn: () => Promise<string | null>;
   onDisconnectGoogleWorkspace?: () => void;
   onManualCloudSync?: () => Promise<void>;
+  onResetFullDatabase?: () => Promise<void> | void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -246,6 +246,7 @@ export function AdminPortalView({
   onRequestGoogleSignIn,
   onDisconnectGoogleWorkspace,
   onManualCloudSync,
+  onResetFullDatabase,
   onNotify,
 }: AdminPortalViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -317,6 +318,8 @@ export function AdminPortalView({
   } | null>(null);
   const [pendingDriveDelete, setPendingDriveDelete] =
     useState<DriveFileInfo | null>(null);
+  const [showResetDbConfirm, setShowResetDbConfirm] = useState(false);
+  const [isResettingDb, setIsResettingDb] = useState(false);
 
   const classNameMap = useMemo(
     () => new Map(classes.map((c) => [c.meta.id, c.meta.name])),
@@ -900,7 +903,7 @@ export function AdminPortalView({
             <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span className="max-w-[180px] truncate">
-                Google: {workspaceEmail || ADMIN_EMAIL}
+                Google: {workspaceEmail || 'Drive Terhubung'}
               </span>
               {onDisconnectGoogleWorkspace && (
                 <button
@@ -2199,9 +2202,9 @@ export function AdminPortalView({
                     Cadangan Google Drive (Google Sheets &amp; JSON)
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Simpan salinan seluruh {classes.length} kelas dalam format Google Sheets atau JSON ke Drive akun{' '}
+                    Simpan salinan seluruh {classes.length} kelas dalam format Google Sheets atau JSON ke{' '}
                     <strong className="font-mono text-slate-700 dark:text-slate-200">
-                      {workspaceEmail || ADMIN_EMAIL}
+                      {workspaceEmail || 'akun Google Drive Anda'}
                     </strong>.
                   </p>
                 </div>
@@ -2388,6 +2391,27 @@ export function AdminPortalView({
               )}
             </section>
           </div>
+
+          {onResetFullDatabase && (
+            <section className="bg-white dark:bg-[#111A2E] rounded-2xl border border-red-200/90 dark:border-red-900/60 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-bold text-red-700 dark:text-red-400">
+                  Kosongkan Seluruh Database (Reset Aplikasi Mentah)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
+                  Menghapus seluruh kelas ({classes.length} rombel), siswa, mata pelajaran, nilai, daftar guru, identitas sekolah, template kustom, dan riwayat asisten di perangkat ini agar aplikasi kembali bersih tanpa data contoh. Cadangan JSON/Google Drive tidak terhapus.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetDbConfirm(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold hover:bg-red-700 whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+                Kosongkan Seluruh Database
+              </button>
+            </section>
+          )}
         </div>
       )}
 
@@ -2491,6 +2515,25 @@ export function AdminPortalView({
         busy={isDriveBusy}
         onConfirm={handleConfirmDeleteDriveFile}
         onCancel={() => setPendingDriveDelete(null)}
+      />
+
+      <ConfirmDialog
+        open={showResetDbConfirm}
+        busy={isResettingDb}
+        title="Kosongkan Seluruh Database Menjadi Aplikasi Mentah?"
+        description={`Seluruh ${classes.length} kelas, siswa, mapel, nilai, direktori guru, identitas sekolah global, dan template kustom di perangkat ini akan dihapus permanen. Pastikan Anda sudah mengunduh cadangan JSON atau Google Sheets jika diperlukan.`}
+        confirmLabel="Ya, Kosongkan Semua Database"
+        onConfirm={async () => {
+          if (!onResetFullDatabase) return;
+          setIsResettingDb(true);
+          try {
+            await onResetFullDatabase();
+          } finally {
+            setIsResettingDb(false);
+            setShowResetDbConfirm(false);
+          }
+        }}
+        onCancel={() => setShowResetDbConfirm(false)}
       />
     </div>
   );

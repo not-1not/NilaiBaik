@@ -4,7 +4,7 @@ export const SAMPLE_CLASS_IDS = new Set(['kelas_5a_contoh']);
 
 export function createDefaultSchoolIdentity(schoolName?: string): SchoolIdentity {
   return {
-    schoolName: schoolName ?? 'SD Negeri 3 Purwosari',
+    schoolName: schoolName ?? '',
     npsn: '',
     address: '',
     academicYear: '2026/2027',

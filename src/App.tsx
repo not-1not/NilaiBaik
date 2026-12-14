@@ -70,6 +70,8 @@ import {
   type DriveFileInfo,
 } from './services/googleWorkspace';
 import {
+  clearAllLocalDatabases,
+  ensureRawDatabaseResetEpoch,
   loadRaporTemplateStore,
   loadWorkspaceFromIndexedDB,
   saveRaporTemplateStore,
@@ -396,7 +398,7 @@ function NilaiBaikWorkspace() {
   // Empty-workspace Admin onboarding & Create Class Modal
   const [firstClassName, setFirstClassName] = useState('');
   const [firstClassPhase, setFirstClassPhase] = useState<Phase>('Fase C');
-  const [firstSchoolName, setFirstSchoolName] = useState('SD Negeri 3 Purwosari');
+  const [firstSchoolName, setFirstSchoolName] = useState('');
   const [emptyDriveSheets, setEmptyDriveSheets] = useState<DriveFileInfo[]>([]);
   const [isLoadingEmptySheets, setIsLoadingEmptySheets] = useState(false);
   const emptyJsonInputRef = useRef<HTMLInputElement>(null);
@@ -467,10 +469,16 @@ function NilaiBaikWorkspace() {
     });
   }, []);
 
-  // Boot: load IndexedDB local workspace & strip any residual sample class
+  // Boot: ensure one-time raw database reset epoch, then load IndexedDB local workspace
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      const didWipeEpoch = await ensureRawDatabaseResetEpoch();
+      if (cancelled) return;
+      if (didWipeEpoch) {
+        clearWorkspaceAccessToken();
+        setLocalRoleSession(null);
+      }
       purgeSampleFromLocalFallbackStorage();
       const [saved, savedTemplates] = await Promise.all([
         loadWorkspaceFromIndexedDB(),
@@ -1360,6 +1368,65 @@ function NilaiBaikWorkspace() {
     );
   };
 
+  const handleResetFullDatabase = useCallback(async () => {
+    await clearAllLocalDatabases();
+    clearWorkspaceAccessToken();
+
+    const emptyIdentity = createDefaultSchoolIdentity();
+    const defaultTemplates: RaporTemplateStore = {
+      activeTemplateId: PRESET_TEMPLATE_KURIKULUM_MERDEKA_RESMI.id,
+      customTemplates: [],
+    };
+
+    localAdminCacheRef.current = {
+      classes: [],
+      activeClassId: '',
+      teacherAccounts: [],
+      globalSchoolIdentity: emptyIdentity,
+      raporTemplates: defaultTemplates,
+    };
+
+    setClasses([]);
+    setActiveClassId('');
+    setTeacherAccounts([]);
+    setGlobalSchoolIdentity(emptyIdentity);
+    setRaporTemplates(defaultTemplates);
+    setFirstClassName('');
+    setFirstSchoolName('');
+    setEmptyDriveSheets([]);
+
+    if (ENABLE_CLOUD_FIREBASE_SYNC && session?.role === 'admin') {
+      try {
+        await syncWorkspaceToFirestore(
+          session,
+          {
+            classes: [],
+            activeClassId: '',
+            raporTemplates: defaultTemplates,
+            teacherAccounts: [],
+            globalSchoolIdentity: emptyIdentity,
+          },
+          syncCacheRef.current
+        );
+      } catch (err) {
+        console.warn('Cloud reset sync warning:', err);
+      }
+    }
+
+    if (!ENABLE_CLOUD_FIREBASE_SYNC) {
+      saveStoredLocalRoleSession(null);
+      setLocalRoleSession(null);
+      setActiveModule('dashboard');
+    } else {
+      setActiveModule('admin');
+    }
+
+    notify(
+      'success',
+      'Seluruh database berhasil dikosongkan menjadi aplikasi mentah.'
+    );
+  }, [session, notify]);
+
   const handleSaveTeacherAccounts = useCallback(
     (nextAccounts: TeacherAccount[]) => {
       if (effectiveRole !== 'admin') return;
@@ -1642,6 +1709,7 @@ function NilaiBaikWorkspace() {
           onImportJsonFile={handleImportPortalJsonFile}
           onLoadDriveSheets={handleLoadEmptyDriveSheets}
           onRestoreFromDriveSheet={handleRestoreEmptyFromSheet}
+          onResetFullDatabase={handleResetFullDatabase}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
@@ -1774,6 +1842,7 @@ function NilaiBaikWorkspace() {
               onRequestGoogleSignIn={handleSignInWorkspace}
               onDisconnectGoogleWorkspace={handleDisconnectGoogleWorkspace}
               onManualCloudSync={ENABLE_CLOUD_FIREBASE_SYNC ? handleManualCloudSync : undefined}
+              onResetFullDatabase={handleResetFullDatabase}
               onNotify={notify}
             />
           ) : !activeClass ? (
@@ -1894,6 +1963,7 @@ function NilaiBaikWorkspace() {
                               type="text"
                               value={firstSchoolName}
                               onChange={(e) => setFirstSchoolName(e.target.value)}
+                              placeholder="Contoh: SD Negeri 1 Nusantara"
                               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                             />
                           </div>
@@ -2163,6 +2233,7 @@ function NilaiBaikWorkspace() {
                   onDisconnectGoogleWorkspace={handleDisconnectGoogleWorkspace}
                   onChangePassword={ENABLE_CLOUD_FIREBASE_SYNC ? handleChangePassword : undefined}
                   onManualCloudSync={ENABLE_CLOUD_FIREBASE_SYNC ? handleManualCloudSync : undefined}
+                  onResetFullDatabase={handleResetFullDatabase}
                   onNotify={notify}
                 />
               )}

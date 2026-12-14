@@ -176,3 +176,78 @@ export async function saveAssistantChatStore(chatStore: AssistantChatStore): Pro
   }
 }
 
+export const RAW_DB_RESET_EPOCH = '2026_12_14_raw_v1';
+export const DB_RESET_EPOCH_KEY = 'nilaibaik_db_reset_epoch';
+
+const FALLBACK_LOCAL_KEYS = [
+  'nilaikita_fallback_state',
+  TEMPLATE_FALLBACK_LS_KEY,
+  ASSISTANT_CHAT_FALLBACK_LS_KEY,
+];
+
+const SESSION_KEYS_TO_CLEAR = ['nilaibaik_local_role_session_v1'];
+
+export async function clearAllLocalDatabases(): Promise<void> {
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_STATE, 'readwrite');
+        const store = tx.objectStore(STORE_STATE);
+        const req = store.clear();
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+    }
+  } catch (err) {
+    console.warn('IndexedDB clear warning:', err);
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      for (const key of FALLBACK_LOCAL_KEYS) {
+        localStorage.removeItem(key);
+      }
+      const dynamicKeys: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('nilaibaik_auto_backup_v1')) {
+          dynamicKeys.push(k);
+        }
+      }
+      for (const k of dynamicKeys) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore storage access issues
+  }
+
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      for (const key of SESSION_KEYS_TO_CLEAR) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore sessionStorage access issues
+  }
+}
+
+export async function ensureRawDatabaseResetEpoch(
+  epoch: string = RAW_DB_RESET_EPOCH
+): Promise<boolean> {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const current = localStorage.getItem(DB_RESET_EPOCH_KEY);
+    if (current === epoch) {
+      return false;
+    }
+    await clearAllLocalDatabases();
+    localStorage.setItem(DB_RESET_EPOCH_KEY, epoch);
+    return true;
+  } catch {
+    return false;
+  }
+}

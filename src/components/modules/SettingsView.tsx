@@ -60,7 +60,6 @@ import {
   hasSheetSyncChanges,
   type SheetSyncDiffSummary,
 } from '../../utils/sheetsSync';
-import { ADMIN_EMAIL } from '../../utils/workspaceMerge';
 import { AutoDriveBackupCard } from '../common/AutoDriveBackupCard';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { GoogleSignInButton } from '../common/GoogleSignInButton';
@@ -92,6 +91,7 @@ interface SettingsViewProps {
   onDisconnectGoogleWorkspace?: () => void;
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onManualCloudSync?: () => Promise<void>;
+  onResetFullDatabase?: () => Promise<void> | void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -146,6 +146,7 @@ export function SettingsView({
   onDisconnectGoogleWorkspace,
   onChangePassword,
   onManualCloudSync,
+  onResetFullDatabase,
   onNotify,
 }: SettingsViewProps) {
   const isAdmin = userRole === 'admin';
@@ -170,6 +171,8 @@ export function SettingsView({
   const [pendingDriveDelete, setPendingDriveDelete] = useState<DriveFileInfo | null>(
     null
   );
+  const [showResetDbConfirm, setShowResetDbConfirm] = useState(false);
+  const [isResettingDb, setIsResettingDb] = useState(false);
 
   // Google Sheets full-database Backup & CRUD state
   const [isSheetBusy, setIsSheetBusy] = useState(false);
@@ -1136,7 +1139,7 @@ export function SettingsView({
                 {isAdmin ? (
                   <>
                     Simpan seluruh database aplikasi (<strong className="text-slate-900 dark:text-slate-100">{allClasses.length} rombel</strong> + template rapor) dalam format{' '}
-                    <strong className="text-slate-900 dark:text-slate-100">Google Sheets</strong> di Google Drive ({workspaceEmail || ADMIN_EMAIL}), atau buat file CRUD khusus{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">Google Sheets</strong> di Google Drive ({workspaceEmail || 'akun Google Drive Anda'}), atau buat file CRUD khusus{' '}
                     <strong className="text-slate-900 dark:text-slate-100">{activeClass.meta.name}</strong> ({3 + activeClass.subjects.length} tab) untuk diedit langsung dua arah.
                   </>
                 ) : (
@@ -2126,6 +2129,16 @@ export function SettingsView({
               Hapus Kelas
             </button>
           )}
+          {onResetFullDatabase && (
+            <button
+              type="button"
+              onClick={() => setShowResetDbConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-red-400 dark:border-red-700 bg-red-50 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-xs sm:text-sm font-semibold hover:bg-red-100 dark:hover:bg-red-900/60 whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-4 h-4" />
+              Kosongkan Database
+            </button>
+          )}
         </div>
       </section>
       )}
@@ -2190,9 +2203,9 @@ export function SettingsView({
         variant="primary"
         busy={isSheetBusy}
         title="Buat Backup Database di Google Sheets?"
-        description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive akun ${
-          workspaceEmail || ADMIN_EMAIL
-        } untuk kelas ${activeClass.meta.name} berisi ${
+        description={`Aplikasi akan membuat 1 file Google Sheets baru di Google Drive (${
+          workspaceEmail || 'akun Google Drive Anda'
+        }) untuk kelas ${activeClass.meta.name} berisi ${
           3 + activeClass.subjects.length
         } sheet: Identitas Sekolah, Identitas Siswa (${
           activeClass.students.length
@@ -2243,8 +2256,8 @@ export function SettingsView({
         variant="primary"
         busy={isSheetBusy}
         title="Simpan Database Lengkap ke Google Sheets?"
-        description={`Aplikasi akan membuat 1 file Google Sheets multi-sheet rapi di Google Drive Admin (${
-          workspaceEmail || ADMIN_EMAIL
+        description={`Aplikasi akan membuat 1 file Google Sheets multi-sheet rapi di Google Drive (${
+          workspaceEmail || 'akun Google Drive Anda'
         }) dengan penamaan kelas & waktu, berisi ${allClasses.length} rombel, direktori guru, siswa, mapel, nilai, dan template rapor.`}
         confirmLabel="Ya, Simpan ke Google Sheets"
         onConfirm={handleConfirmCreateAllClassesGoogleSheet}
@@ -2293,6 +2306,26 @@ export function SettingsView({
         busy={isSheetBusy}
         onConfirm={handleConfirmDeleteGoogleSheet}
         onCancel={() => setPendingSheetDelete(null)}
+      />
+
+      {/* Full Database Raw Reset Confirmation */}
+      <ConfirmDialog
+        open={showResetDbConfirm}
+        busy={isResettingDb}
+        title="Kosongkan Seluruh Database Menjadi Aplikasi Mentah?"
+        description={`Seluruh ${allClasses.length} rombel, data siswa, mapel, nilai, direktori guru, identitas sekolah, dan template kustom pada perangkat ini akan dihapus permanen. File JSON atau Google Sheets Anda di Drive tetap aman.`}
+        confirmLabel="Ya, Kosongkan Semua Database"
+        onConfirm={async () => {
+          if (!onResetFullDatabase) return;
+          setIsResettingDb(true);
+          try {
+            await onResetFullDatabase();
+          } finally {
+            setIsResettingDb(false);
+            setShowResetDbConfirm(false);
+          }
+        }}
+        onCancel={() => setShowResetDbConfirm(false)}
       />
     </div>
   );

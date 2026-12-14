@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -13,12 +13,14 @@ import {
   Search,
   ShieldCheck,
   Sun,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import type { ThemeMode } from '../../hooks/useTheme';
 import type { DriveFileInfo } from '../../services/googleWorkspace';
 import type { ClassBundle, Phase, SchoolIdentity } from '../../types/nilai';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 interface RolePortalViewProps {
   classes: ClassBundle[];
@@ -39,6 +41,7 @@ interface RolePortalViewProps {
   onImportJsonFile: (file: File) => Promise<void>;
   onLoadDriveSheets: () => Promise<void>;
   onRestoreFromDriveSheet: (sheet: DriveFileInfo) => Promise<void>;
+  onResetFullDatabase?: () => Promise<void> | void;
 }
 
 export function RolePortalView({
@@ -55,6 +58,7 @@ export function RolePortalView({
   onImportJsonFile,
   onLoadDriveSheets,
   onRestoreFromDriveSheet,
+  onResetFullDatabase,
 }: RolePortalViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -62,9 +66,15 @@ export function RolePortalView({
   const [newClassPhase, setNewClassPhase] = useState<Phase>('Fase C');
   const [newTeacherName, setNewTeacherName] = useState('');
   const [newSchoolName, setNewSchoolName] = useState(
-    globalSchoolIdentity.schoolName || 'SD Negeri 3 Purwosari'
+    globalSchoolIdentity.schoolName || ''
   );
+  const [showResetDbConfirm, setShowResetDbConfirm] = useState(false);
+  const [isResettingDb, setIsResettingDb] = useState(false);
   const jsonInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setNewSchoolName(globalSchoolIdentity.schoolName || '');
+  }, [globalSchoolIdentity.schoolName]);
 
   const filteredClasses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -518,6 +528,17 @@ export function RolePortalView({
                   Unduh Backup JSON ({classes.length} Kelas)
                 </button>
               )}
+              {onResetFullDatabase &&
+                (classes.length > 0 || Boolean(globalSchoolIdentity.schoolName?.trim())) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowResetDbConfirm(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Kosongkan Database (Reset Mentah)
+                  </button>
+                )}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500 leading-relaxed">
                 Pengaturan login akun &amp; database cloud Firebase tersimpan dalam mode arsip dan siap diaktifkan kembali kapan saja.
               </div>
@@ -525,6 +546,25 @@ export function RolePortalView({
           </div>
         </div>
       </main>
+
+      <ConfirmDialog
+        open={showResetDbConfirm}
+        busy={isResettingDb}
+        title="Kosongkan Seluruh Database Menjadi Aplikasi Mentah?"
+        description={`Tindakan ini akan menghapus permanen seluruh ${classes.length} kelas, siswa, mata pelajaran, nilai, identitas sekolah global, dan template kustom yang tersimpan di perangkat ini. File cadangan JSON atau Google Sheets Anda tetap aman.`}
+        confirmLabel="Ya, Kosongkan Semua Database"
+        onConfirm={async () => {
+          if (!onResetFullDatabase) return;
+          setIsResettingDb(true);
+          try {
+            await onResetFullDatabase();
+          } finally {
+            setIsResettingDb(false);
+            setShowResetDbConfirm(false);
+          }
+        }}
+        onCancel={() => setShowResetDbConfirm(false)}
+      />
     </div>
   );
 }
